@@ -6,16 +6,45 @@ import json
 import logging
 import math
 import os
+import threading
 import time
 import uuid
-from decimal import Decimal
+from contextvars import copy_context
 from datetime import datetime, timezone
+from decimal import Decimal
+from functools import partial
 
 from config.settings import Config
 from core.events import trader_status_key
 from core.runtime_events import append_runtime_event
 from skills.advanced.trading.exchange import ExchangeConnector
 from utils.observability import record_exchange_latency, record_exchange_order_event, record_trader_status
+
+
+async def run_blocking_io(function, /, *args, **kwargs):
+    """Defer cancellation until a synchronous operation finishes.
+
+    Cancelling an asyncio waiter cannot interrupt a running thread. Do not
+    release the order lock or close a resource while a worker still uses it.
+    An executor future also survives asyncio.run cancelling outstanding tasks.
+    """
+    worker = asyncio.get_running_loop().run_in_executor(None, copy_context().run, partial(function, *args, **kwargs))
+    cancelled = None
+    while True:
+        try:
+            result = await asyncio.shield(worker)
+            break
+        except asyncio.CancelledError as exc:
+            if worker.cancelled():
+                raise
+            cancelled = exc
+        except Exception as exc:
+            if cancelled is not None:
+                raise cancelled from exc
+            raise
+    if cancelled is not None:
+        raise cancelled
+    return result
 
 
 class TradingBot:
@@ -31,6 +60,7 @@ class TradingBot:
         self._mode = str(getattr(config, "MODE", "paper") or "paper").lower()
         self._ready = False
         self._order_lock = asyncio.Lock()
+        self._status_lock = threading.Lock()
         self._control_path = f"{status_path}.control.json" if status_path else None
         self._watchdog_block = False
         self._control_changed_at = 0.0
@@ -106,38 +136,41 @@ class TradingBot:
 
         self._next_sync = time.monotonic() + self._open_order_sync_interval_sec
         changed = False
-        rows = self.db_manager.get_trades_with_open_exchange_orders(limit=200) or []
+        rows = await run_blocking_io(self.db_manager.get_trades_with_open_exchange_orders, limit=200) or []
         for row in rows:
             symbol = str(row.get("symbol") or "")
             order_id = str(row.get("exchange_order_id") or "")
             trade_id = row.get("trade_id")
             if not symbol or not order_id or trade_id is None:
                 continue
-            try:
-                async with self._order_lock:
+            async with self._order_lock:
+                try:
                     fetched = await self.connector.fetch_order(symbol, order_id)
-            except Exception as exc:
-                self.log.warning("Order sync failed (%s)", type(exc).__name__)
-                continue
-            if not fetched:
-                continue
-            if str(fetched.get("id") or "") != order_id:
-                self.log.warning("Ignoring exchange response for a different order")
-                continue
-            updates = self._order_updates(fetched, is_sell=row.get("direction") == "SELL")
-            if hasattr(self.db_manager, "update_trade"):
-                self.db_manager.update_trade(trade_id, updates)
-            if hasattr(self.db_manager, "log_trade_update"):
-                self.db_manager.log_trade_update(
-                    {
-                        "trade_id": trade_id,
-                        "event_type": "order_sync",
-                        "detail": json.dumps({"exchange_order_status": updates["exchange_order_status"]}),
-                        "timestamp": datetime.now(timezone.utc).replace(tzinfo=None),
-                    }
-                )
-            changed = True
+                except Exception as exc:
+                    self.log.warning("Order sync failed (%s)", type(exc).__name__)
+                    continue
+                if not fetched:
+                    continue
+                if str(fetched.get("id") or "") != order_id:
+                    self.log.warning("Ignoring exchange response for a different order")
+                    continue
+                updates = self._order_updates(fetched, is_sell=row.get("direction") == "SELL")
+                await run_blocking_io(self._persist_order_sync, trade_id, updates)
+                changed = True
         return changed
+
+    def _persist_order_sync(self, trade_id, updates):
+        if hasattr(self.db_manager, "update_trade"):
+            self.db_manager.update_trade(trade_id, updates)
+        if hasattr(self.db_manager, "log_trade_update"):
+            self.db_manager.log_trade_update(
+                {
+                    "trade_id": trade_id,
+                    "event_type": "order_sync",
+                    "detail": json.dumps({"exchange_order_status": updates["exchange_order_status"]}),
+                    "timestamp": datetime.now(timezone.utc).replace(tzinfo=None),
+                }
+            )
 
     @staticmethod
     def _order_updates(order: dict, *, is_sell: bool = False) -> dict:
@@ -342,7 +375,8 @@ class TradingBot:
         if not client_order_id:
             client_order_id = self._stable_client_order_id(execution_id)
             command["client_order_id"] = client_order_id
-        command.setdefault("config_hash", self._config_hash())
+        if "config_hash" not in command:
+            command["config_hash"] = self._config_hash()
         return execution_id, client_order_id
 
     def _emit_order_event(self, event_type: str, command: dict, payload: dict | None = None) -> None:
@@ -444,14 +478,7 @@ class TradingBot:
 
     def _write_command_status(self, *, stage: str, error: str = "") -> None:
         self._last_command_error = error
-        self._write_status(
-            self._build_status_payload(
-                is_running=self._running,
-                setup_in_progress=False,
-                setup_stage=stage,
-                setup_error=error,
-            )
-        )
+        self._publish_status(stage, error)
 
     def _write_status(self, payload: dict) -> None:
         try:
@@ -489,41 +516,29 @@ class TradingBot:
 
     async def _process_limit_order_command(self, command: dict, reason: str) -> bool:
         if self._control_state != "active" or not self._ready or self._credential_reload_pending:
-            return self._reject(command, "trader blocked or not ready")
+            return await run_blocking_io(self._reject, command, "trader blocked or not ready")
         if str(self.config.MODE).lower() != self._mode:
-            return self._reject(command, "mode change requires restart")
+            return await run_blocking_io(self._reject, command, "mode change requires restart")
         symbol = str(command.get("symbol") or "").strip()
         side = str(command.get("side") or "").strip().lower()
         try:
             amount = Decimal(str(command.get("amount")))
             price = Decimal(str(command.get("price")))
         except (ArithmeticError, ValueError):
-            return self._reject(command, "invalid amount/price")
+            return await run_blocking_io(self._reject, command, "invalid amount/price")
         if (not symbol or side not in {"buy", "sell"} or
                 any(not n.is_finite() or n <= 0 or abs(n.adjusted()) > 100 for n in (amount, price))):
-            return self._reject(command, "invalid order payload")
+            return await run_blocking_io(self._reject, command, "invalid order payload")
         command.update(symbol=symbol, side=side, amount=str(amount), price=str(price))
         if self._mode == "paper":
-            try:
-                result = await asyncio.to_thread(self.paper.submit_limit, command)
-            except ValueError as exc:
-                return self._reject(command, str(exc))
-            except Exception:
-                self._set_block("paper_account_error")
-                return self._reject(command, "paper account unavailable")
-            status = result["status"]
-            self._mark_command_execution_status(command, status, result)
-            self._emit_order_event("ORDER_SIMULATED", command, result)
-            record_exchange_order_event(exchange="paper", symbol=symbol, side=side, status=status)
-            self._write_command_status(stage=f"paper_limit_order_{status}")
-            return status in {"open", "partially_filled", "filled"}
+            return await run_blocking_io(self._submit_paper_order, command)
 
         if self._mode != "live" or self.simulation_fallback or not self.connector.async_exchange:
-            return self._reject(command, "live exchange connector unavailable")
+            return await run_blocking_io(self._reject, command, "live exchange connector unavailable")
         try:
             qty, px = self.connector.prepare_limit_order(symbol, amount, price, side)
         except Exception:
-            return self._reject(command, "invalid market, precision or order limits")
+            return await run_blocking_io(self._reject, command, "invalid market, precision or order limits")
         exchange = self._exchange_label()
         started = time.perf_counter()
         try:
@@ -539,15 +554,39 @@ class TradingBot:
             record_exchange_latency(exchange=exchange, operation="create_limit_order", symbol=symbol,
                                     duration_sec=time.perf_counter() - started, status="error")
             self.log.warning("Exchange order outcome unknown (%s)", type(exc).__name__)
-            self._set_block("order_reconciliation_required")
-            self._mark_command_execution_status(command, "unknown", {"reason": self._control_reason})
-            self._emit_order_event("ORDER_UNKNOWN", command, {"client_order_id": command["client_order_id"]})
-            self._write_command_status(stage="limit_order_unknown", error=self._control_reason)
+            await run_blocking_io(self._record_unknown_order, command)
             if isinstance(exc, asyncio.CancelledError):
                 raise
             return False
         record_exchange_latency(exchange=exchange, operation="create_limit_order", symbol=symbol,
                                 duration_sec=time.perf_counter() - started, status="ok")
+        return await run_blocking_io(self._persist_exchange_order, command, reason, order, updates, qty, px)
+
+    def _submit_paper_order(self, command):
+        symbol, side = command["symbol"], command["side"]
+        try:
+            result = self.paper.submit_limit(command)
+        except ValueError as exc:
+            return self._reject(command, str(exc))
+        except Exception:
+            self._set_block("paper_account_error")
+            return self._reject(command, "paper account unavailable")
+        status = result["status"]
+        self._mark_command_execution_status(command, status, result)
+        self._emit_order_event("ORDER_SIMULATED", command, result)
+        record_exchange_order_event(exchange="paper", symbol=symbol, side=side, status=status)
+        self._write_command_status(stage=f"paper_limit_order_{status}")
+        return status in {"open", "partially_filled", "filled"}
+
+    def _record_unknown_order(self, command):
+        self._set_block("order_reconciliation_required")
+        self._mark_command_execution_status(command, "unknown", {"reason": self._control_reason})
+        self._emit_order_event("ORDER_UNKNOWN", command, {"client_order_id": command["client_order_id"]})
+        self._write_command_status(stage="limit_order_unknown", error=self._control_reason)
+
+    def _persist_exchange_order(self, command, reason, order, updates, qty, px):
+        symbol, side = command["symbol"], command["side"]
+        exchange = self._exchange_label()
         order_id = str(order["id"])
         status = updates["exchange_order_status"]
         if status in {"rejected", "expired", "canceled", "cancelled"} and not updates.get("current_size"):
@@ -621,10 +660,10 @@ class TradingBot:
     async def setup(self):
         async with self._order_lock:
             self._ready = False
-            self._restore_block()
+            await run_blocking_io(self._restore_block)
             self.last_setup_error = ""
             try:
-                self._refresh_runtime_settings(force=True)
+                await run_blocking_io(self._refresh_runtime_settings, force=True)
                 if str(self.config.MODE).lower() != self._mode:
                     raise ValueError("mode change requires restart")
                 if self._mode == "live":
@@ -643,39 +682,46 @@ class TradingBot:
                 elif self._mode == "paper":
                     if self.paper is None:
                         from skills.advanced.trading.paper_session import PaperSession
-                        self.paper = await asyncio.to_thread(PaperSession.from_config, self.config)
+                        self.paper = await run_blocking_io(PaperSession.from_config, self.config)
                     self._credential_reload_pending = False
-                    await asyncio.to_thread(self.paper.metrics)
+                    await run_blocking_io(self.paper.metrics)
                     if self._control_state == "blocked":
-                        await asyncio.to_thread(self.paper.cancel_all)
+                        await run_blocking_io(self.paper.cancel_all)
                 elif self._mode != "backtest":
                     self.last_setup_error = "unsupported trading mode"
                     raise ValueError(self.last_setup_error)
                 self._ready = True
-                self._write_command_status(stage="ready")
+                await run_blocking_io(self._write_command_status, stage="ready")
                 return True
+            except asyncio.CancelledError:
+                self._ready = False
+                await self.connector.close_connection()
+                await run_blocking_io(self._publish_status, "setup_cancelled")
+                raise
             except Exception as exc:
                 self._ready = False
                 await self.connector.close_connection()
                 self.last_setup_error = self.last_setup_error or f"trader setup failed ({type(exc).__name__})"
-                self._write_command_status(stage="setup_failed", error=self.last_setup_error)
+                await run_blocking_io(self._write_command_status, stage="setup_failed", error=self.last_setup_error)
                 return False
 
     async def process_market(self, state):
         async with self._order_lock:
             if not self._ready or self._mode != "paper" or str(self.config.MODE).lower() != self._mode:
                 raise RuntimeError("market replay requires a ready paper trader")
-            result = await asyncio.to_thread(
-                self.paper.process_market, state, allow_entries=self._control_state == "active",
-            )
-            for fill in result.get("fills", []):
-                if fill.get("reason") == "limit":
-                    self._mark_command_execution_status(fill, fill["status"], fill)
-                self._emit_order_event("PAPER_FILL", fill, fill)
-            self._write_status(self._build_status_payload(
-                is_running=self._running, setup_stage="running" if self._control_state == "active" else "blocked",
-            ))
-            return result
+            return await run_blocking_io(self._process_paper_market, state)
+
+    def _process_paper_market(self, state):
+        result = self.paper.process_market(state, allow_entries=self._control_state == "active")
+        for fill in result.get("fills", []):
+            if fill.get("reason") == "limit":
+                self._mark_command_execution_status(fill, fill["status"], fill)
+            self._emit_order_event("PAPER_FILL", fill, fill)
+        # The daemon's periodic heartbeat and shutdown snapshot cover fast CSV
+        # replay. Every order, fill and market event still persists above.
+        if not self._running or getattr(self.config, "PAPER_FEED", "off") != "csv":
+            self._publish_status("running" if self._control_state == "active" else "blocked")
+        return result
 
     async def process_watchdog_command(self, command: dict):
         # Ownership comes from the local watcher, never from command fields.
@@ -692,11 +738,31 @@ class TradingBot:
         cmd = str(command.get("cmd") or "").strip().lower()
         reason = str(command.get("reason") or "").strip()
         self._last_command = cmd
+        if cmd in {"resume", "limit_order"} and "ts" in command:
+            # Delayed IPC messages must not undo a newer manual stop or
+            # release orders left over from the previous trading session.
+            timestamp = self._to_float(command["ts"], float("nan"))
+            if not math.isfinite(timestamp) or timestamp < self._control_changed_at:
+                return False
+        if cmd in {"block", "stop", "flatten", "resume"}:
+            return await run_blocking_io(self._control_command, command, cmd, reason, watchdog)
+        if cmd != "limit_order":
+            return False
+        identity = self._command_identity(command)
+        if not await run_blocking_io(self._claim_command_identity, command):
+            return self._ready and self._control_state == "active" and identity in self._accepted_commands
+        self._ensure_trade_command_ids(command, identity)
+        accepted = await self._process_limit_order_command(command, reason)
+        if accepted:
+            self._accepted_commands.add(identity)
+        return accepted
+
+    def _control_command(self, command, cmd, reason, watchdog):
         if cmd in {"block", "stop", "flatten"}:
             persisted = self._set_block(reason or cmd, watchdog=watchdog)
             if self._mode == "paper" and self.paper is not None:
                 try:
-                    for order in await asyncio.to_thread(self.paper.cancel_all):
+                    for order in self.paper.cancel_all():
                         self._mark_command_execution_status(order, "cancelled", order)
                     if cmd == "flatten":
                         if not self._ready:
@@ -704,7 +770,7 @@ class TradingBot:
                         if not any(command.get(k) for k in ("command_id", "execution_id", "decision_id")):
                             command["command_id"] = str(uuid.uuid4())
                         self._ensure_trade_command_ids(command, self._command_identity(command))
-                        result = await asyncio.to_thread(self.paper.flatten, command)
+                        result = self.paper.flatten(command)
                         if result.get("status") != "flattened" or self.paper.metrics().get("open_positions") != 0:
                             raise RuntimeError("paper positions remain open")
                         self._emit_order_event("PAPER_FLATTENED", command, result)
@@ -719,12 +785,6 @@ class TradingBot:
             self._write_command_status(stage="flattened" if cmd == "flatten" else "blocked",
                                        error="" if persisted else "control state persistence failed")
             return persisted
-        if cmd in {"resume", "limit_order"} and "ts" in command:
-            # Delayed IPC messages must not undo a newer manual stop or
-            # release orders left over from the previous trading session.
-            timestamp = self._to_float(command["ts"], float("nan"))
-            if not math.isfinite(timestamp) or timestamp < self._control_changed_at:
-                return False
         if cmd == "resume":
             if not self._ready or self._credential_reload_pending or (watchdog and not self._watchdog_block):
                 return False
@@ -743,76 +803,52 @@ class TradingBot:
             self._watchdog_block = False
             self._write_command_status(stage="running")
             return True
-        if cmd != "limit_order":
-            return False
-        identity = self._command_identity(command)
-        if not self._claim_command_identity(command):
-            return self._ready and self._control_state == "active" and identity in self._accepted_commands
-        self._ensure_trade_command_ids(command, identity)
-        accepted = await self._process_limit_order_command(command, reason)
-        if accepted:
-            self._accepted_commands.add(identity)
-        return accepted
+
+    def _publish_status(self, stage, error=None):
+        # Serialize snapshot + publication on worker threads. A slow heartbeat
+        # must not hold the order lock while an operator tries to stop entries.
+        with self._status_lock:
+            if stage == "running" and self._control_state != "active":
+                stage = "blocked"
+            self._write_status(self._build_status_payload(
+                is_running=self._running, setup_stage=stage,
+                setup_error=self.last_setup_error if error is None else error,
+            ))
 
     async def run_live(self):
-        if not self._ready:
-            raise RuntimeError("setup required before trader loop")
-        self._running = True
+        async with self._order_lock:
+            if not self._ready or self._running:
+                raise RuntimeError("trader must be ready and idle")
+            self._running = True
         try:
             while self._running:
                 async with self._order_lock:
-                    self._refresh_runtime_settings(force=False)
+                    if not self._running:
+                        break
+                    await run_blocking_io(self._refresh_runtime_settings, force=False)
                     if self._credential_reload_pending:
                         self._ready = await self._maybe_reload_exchange_credentials()
                         self.last_setup_error = "" if self._ready else "exchange credential reload failed"
                 if self._ready:
                     await self._sync_open_orders_with_exchange(force=False)
-                self._write_status(
-                    self._build_status_payload(
-                        is_running=True,
-                        setup_in_progress=False,
-                        setup_stage="running" if self._ready else "exchange_unavailable",
-                        setup_error=self.last_setup_error,
-                    )
-                )
+                if self._running:
+                    stage = "running" if self._ready else "exchange_unavailable"
+                    await run_blocking_io(self._publish_status, stage)
                 await asyncio.sleep(self._status_interval_sec)
-        except asyncio.CancelledError:
-            raise
         except Exception as e:
             self.last_setup_error = f"trader loop failed ({type(e).__name__})"
-            self._write_status(
-                self._build_status_payload(
-                    is_running=False,
-                    setup_in_progress=False,
-                    setup_stage="runtime_error",
-                    setup_error=self.last_setup_error,
-                )
-            )
             raise
         finally:
-            self._running = False
-            self._ready = False
-            self._write_status(
-                self._build_status_payload(
-                    is_running=False,
-                    setup_in_progress=False,
-                    setup_stage="stopped",
-                    setup_error=self.last_setup_error,
-                )
-            )
+            async with self._order_lock:
+                if self._running:  # An explicit shutdown already published its final status.
+                    self._running = False
+                    self._ready = False
+                    await run_blocking_io(self._publish_status, "runtime_error" if self.last_setup_error else "stopped")
 
     async def shutdown(self):
-        self._running = False
         async with self._order_lock:
+            self._running = False
             self._ready = False
             await self.connector.close_connection()
-        self._write_status(
-            self._build_status_payload(
-                is_running=False,
-                setup_in_progress=False,
-                setup_stage="shutdown",
-                setup_error=self.last_setup_error,
-            )
-        )
+            await run_blocking_io(self._publish_status, "shutdown")
         return True
-

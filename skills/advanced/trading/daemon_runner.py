@@ -25,7 +25,7 @@ from core.events import (
 )
 from utils.redis_helper import get_redis, redis_readiness_probe, redis_safe_call
 from skills.advanced.trading.config import TradingConfig
-from skills.advanced.trading.bot import TradingBot
+from skills.advanced.trading.bot import TradingBot, run_blocking_io
 from config.settings import Config
 from skills.advanced.trading.ipc_server import SimpleIPCServer
 from utils.json_logging import configure_root_logging_json
@@ -290,7 +290,7 @@ async def _trade_signal_stream_bridge(stop_event, redis_client, redis_prefix, co
     backoff = 0.5
     max_backoff = 10.0
     while not stop_event.is_set():
-        client = redis_client or get_redis()
+        client = redis_client or await asyncio.to_thread(get_redis)
         if not client:
             try:
                 await asyncio.wait_for(stop_event.wait(), timeout=backoff)
@@ -300,7 +300,7 @@ async def _trade_signal_stream_bridge(stop_event, redis_client, redis_prefix, co
             continue
         try:
             bus = RedisStreamsExternalBusAdapter(client, stream_key=stream_key, maxlen=stream_maxlen)
-            bus.ensure_group(group)
+            await asyncio.to_thread(bus.ensure_group, group)
             log.info(f"Trade signal stream bridge consuming: stream={stream_key} group={group} consumer={consumer}")
             backoff = 0.5
             while not stop_event.is_set():
@@ -313,12 +313,12 @@ async def _trade_signal_stream_bridge(stop_event, redis_client, redis_prefix, co
                 )
                 if not messages:
                     messages = await asyncio.to_thread(
-                    bus.consume,
-                    group=group,
-                    consumer=consumer,
-                    count=100,
-                    block_ms=0,
-                    include_pending=True,
+                        bus.consume,
+                        group=group,
+                        consumer=consumer,
+                        count=100,
+                        block_ms=0,
+                        include_pending=True,
                     )
                 if not messages:
                     messages = await asyncio.to_thread(
@@ -337,7 +337,8 @@ async def _trade_signal_stream_bridge(stop_event, redis_client, redis_prefix, co
                     cmd = str(parsed.get("cmd") or "").lower().strip()
                     source = str(parsed.get("source") or "redis_stream")
                     reason = str(parsed.get("reason") or "")
-                    ok = _enqueue_command(
+                    ok = await run_blocking_io(
+                        _enqueue_command,
                         command_path=command_path,
                         redis_client=client,
                         redis_prefix=redis_prefix,
@@ -375,7 +376,7 @@ async def _trade_signal_bridge(stop_event, redis_client, redis_prefix, command_p
     max_backoff = 10.0
 
     while not stop_event.is_set():
-        client = redis_client or get_redis()
+        client = redis_client or await asyncio.to_thread(get_redis)
         if not client:
             try:
                 await asyncio.wait_for(stop_event.wait(), timeout=backoff)
@@ -386,13 +387,13 @@ async def _trade_signal_bridge(stop_event, redis_client, redis_prefix, command_p
 
         pubsub = None
         try:
-            pubsub = client.pubsub(ignore_subscribe_messages=True)
-            await asyncio.to_thread(pubsub.subscribe, channel)
+            pubsub = await asyncio.to_thread(client.pubsub, ignore_subscribe_messages=True)
+            await run_blocking_io(pubsub.subscribe, channel)
             log.info(f"Trade signal bridge subscribed: {channel}")
             backoff = 0.5
 
             while not stop_event.is_set():
-                message = await asyncio.to_thread(pubsub.get_message, timeout=1.0)
+                message = await run_blocking_io(pubsub.get_message, timeout=1.0)
                 if not message:
                     await asyncio.sleep(0.05)
                     continue
@@ -402,7 +403,8 @@ async def _trade_signal_bridge(stop_event, redis_client, redis_prefix, command_p
                 cmd = str(parsed.get("cmd") or "").lower().strip()
                 source = str(parsed.get("source") or "pubsub")
                 reason = str(parsed.get("reason") or "")
-                ok = _enqueue_command(
+                ok = await run_blocking_io(
+                    _enqueue_command,
                     command_path=command_path,
                     redis_client=client,
                     redis_prefix=redis_prefix,
@@ -421,7 +423,7 @@ async def _trade_signal_bridge(stop_event, redis_client, redis_prefix, command_p
         finally:
             if pubsub:
                 try:
-                    await asyncio.to_thread(pubsub.close)
+                    await run_blocking_io(pubsub.close)
                 except Exception:
                     pass
         redis_client = None
@@ -643,7 +645,7 @@ async def _core_heartbeat_watchdog(stop_event, redis_client, redis_prefix, base_
     )
 
     while not stop_event.is_set():
-        hb_ts = _read_core_heartbeat_epoch(redis_client, heartbeat_key, heartbeat_path)
+        hb_ts = await asyncio.to_thread(_read_core_heartbeat_epoch, redis_client, heartbeat_key, heartbeat_path)
         now = time.time()
         if hb_ts > 0:
             last_seen = hb_ts
@@ -697,7 +699,8 @@ async def _core_heartbeat_watchdog(stop_event, redis_client, redis_prefix, base_
 
 async def main():
     if bool(getattr(Config, "OTEL_ENABLED", False)):
-        install_background_tracing(
+        await asyncio.to_thread(
+            install_background_tracing,
             service_name=str(getattr(Config, "OTEL_SERVICE_NAME", "elara-trading-daemon") or "elara-trading-daemon")
         )
     from database.database_manager import DatabaseManager
@@ -708,22 +711,25 @@ async def main():
         os.path.join(cfg.BASE_DIR, "runtime", "trading_status.json")
     command_path = getattr(Config, "TRADING_COMMAND_PATH", None) or \
         os.path.join(cfg.BASE_DIR, "runtime", "trading_command.json")
-    redis_client = get_redis()
+    redis_client = await asyncio.to_thread(get_redis)
     redis_prefix = getattr(Config, "REDIS_PREFIX", "elara:")
     if bool(getattr(Config, "REDIS_EVENT_BUS_REQUIRED", False)):
         if not redis_client:
             log.critical("Redis event bus diwajibkan, tetapi koneksi Redis gagal.")
             return
-        readiness = redis_readiness_probe(redis_client, redis_prefix=str(redis_prefix or "elara:"))
+        readiness = await asyncio.to_thread(
+            redis_readiness_probe, redis_client, redis_prefix=str(redis_prefix or "elara:")
+        )
         if not bool(readiness.get("ok")):
             log.critical("Redis event bus readiness failed: %s", readiness)
             return
 
-    cfg_errors = _collect_trading_config_errors(cfg)
+    cfg_errors = await asyncio.to_thread(_collect_trading_config_errors, cfg)
     if cfg_errors:
         for err in cfg_errors:
             log.critical(f"Invalid trading config: {err}")
-        _write_setup_failure_status(
+        await run_blocking_io(
+            _write_setup_failure_status,
             status_path,
             redis_client,
             redis_prefix,
@@ -731,11 +737,12 @@ async def main():
         )
         return
 
-    _write_startup_status(status_path, redis_client, redis_prefix, stage="booting")
+    await run_blocking_io(_write_startup_status, status_path, redis_client, redis_prefix, stage="booting")
 
-    _maybe_run_alembic_upgrade()
+    await run_blocking_io(_maybe_run_alembic_upgrade)
     dbm = DatabaseManager()
-    life = LifeManager(
+    life = await asyncio.to_thread(
+        LifeManager,
         min_sleep_hours=float(getattr(Config, "LIFE_MIN_SLEEP_HOURS", 5.0)),
         max_stress=int(getattr(Config, "LIFE_MAX_STRESS", 7)),
         min_energy=int(getattr(Config, "LIFE_MIN_ENERGY", 0)),
@@ -744,13 +751,14 @@ async def main():
     )
     bot = TradingBot(cfg, dbm, life_manager=life, status_path=status_path, redis_client=redis_client)
 
-    if not await bot.setup():
-        err_text = getattr(bot, "last_setup_error", "") or "exchange/data setup failed"
-        _write_setup_failure_status(status_path, redis_client, redis_prefix, err_text)
-        await bot.connector.close_connection()
-        return
-
-    await _run_ready_trader(bot, cfg, status_path, command_path, redis_client, redis_prefix)
+    try:
+        if not await bot.setup():
+            err_text = getattr(bot, "last_setup_error", "") or "exchange/data setup failed"
+            await run_blocking_io(_write_setup_failure_status, status_path, redis_client, redis_prefix, err_text)
+            return
+        await _run_ready_trader(bot, cfg, status_path, command_path, redis_client, redis_prefix)
+    finally:
+        await run_blocking_io(dbm.shutdown)
 
 
 async def _run_paper_feed(stop_event, bot, cfg):
@@ -767,11 +775,20 @@ async def _run_paper_feed(stop_event, bot, cfg):
 
     source = Path(cfg.BASE_DIR) / cfg.PAPER_CSV_PATH
     count = 0
-    for state in CSVReplayEngine(str(source), cfg.PAPER_SYMBOL, strict=True):
-        if stop_event.is_set():
-            return
-        await bot.process_market(state)
-        count += 1
+    states = iter(CSVReplayEngine(str(source), cfg.PAPER_SYMBOL, strict=True))
+    try:
+        while not stop_event.is_set():
+            state = await run_blocking_io(next, states, None)
+            if state is None:
+                break
+            if stop_event.is_set():
+                return
+            await bot.process_market(state)
+            count += 1
+    finally:
+        await run_blocking_io(states.close)
+    if stop_event.is_set():
+        return
     if not count:
         raise ValueError("empty paper CSV")
     log.info("Paper replay completed (%s candles)", count)
@@ -796,7 +813,7 @@ async def _run_ready_trader(bot, cfg, status_path, command_path, redis_client, r
                 getattr(Config, "TRADING_IPC_HOST", "127.0.0.1"), int(getattr(Config, "TRADING_IPC_PORT", 8768)),
                 status_path, command_path,
             )
-            ipc_server.start(redis_client=redis_client, redis_prefix=redis_prefix)
+            await run_blocking_io(ipc_server.start, redis_client=redis_client, redis_prefix=redis_prefix)
         tasks.append(asyncio.create_task(bot.run_live()))
         tasks.append(asyncio.create_task(stop_event.wait()))
         if redis_client:
@@ -819,14 +836,14 @@ async def _run_ready_trader(bot, cfg, status_path, command_path, redis_client, r
         raise
     finally:
         stop_event.set()
-        if ipc_server:
-            try:
-                ipc_server.stop()
-            except Exception as exc:
-                log.warning("IPC shutdown failed (%s)", type(exc).__name__)
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        if ipc_server:
+            try:
+                await run_blocking_io(ipc_server.stop)
+            except Exception as exc:
+                log.warning("IPC shutdown failed (%s)", type(exc).__name__)
         for sig in signals:
             loop.remove_signal_handler(sig)
         await bot.shutdown()
