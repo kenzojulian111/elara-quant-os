@@ -1,0 +1,12 @@
+{
+  "name": "elara-apex",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "node --test dashboard.test.cjs"
+  },
+  "devDependencies": {
+    "jsdom": "25.0.1",
+    "typescript": "5.6.3"
+  }
+}

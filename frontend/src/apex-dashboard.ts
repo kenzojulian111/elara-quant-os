@@ -1,317 +1,318 @@
-import type { ApexKpiSummary, ElaraDecisionRow } from "./types";
+// Loaded as a classic script before elara-portal.js. The portal owns auth and refresh scheduling.
+class ElaraApexDashboardController {
+  private snapshot: TradingSnapshot | null = null;
+  private bars = 60;
+  private series: "equity" | "net_pnl" = "equity";
+  private pending = false;
+  private replayRequest?: AbortController;
+  private readonly search = document.getElementById("apex-table-search") as HTMLInputElement;
+  private readonly dialog = document.getElementById("apex-replay") as HTMLDialogElement;
+  private readonly amounts = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 8 });
 
-export class ElaraApexDashboardController {
-  private activeTimeframe: string = "12m";
-  private activeBarWindow: string = "5D";
-  private activeNavSection: string = "dashboard";
-
-  public init(): void {
-    this.renderReadinessSegments(24, 28);
-    this.renderImpressionsBars(this.activeBarWindow);
-    this.bindSidebarNavigation();
-    this.bindTimeframePills();
-    this.bindBarWindowTabs();
-    this.bindThemeSwitch();
-    this.bindKeyboardShortcuts();
-    this.bindTableSearch();
-    this.observePortalMetrics();
-  }
-
-  private renderReadinessSegments(filledCount: number, totalCount: number = 28): void {
-    const container = document.getElementById("apex-credit-bars");
-    if (!container) return;
-    container.innerHTML = "";
-    for (let i = 0; i < totalCount; i++) {
-      const bar = document.createElement("span");
-      bar.className = i < filledCount ? "apex-seg-bar is-active" : "apex-seg-bar";
-      container.appendChild(bar);
-    }
-  }
-
-  private renderImpressionsBars(windowKey: string): void {
-    const container = document.getElementById("apex-impressions-bars");
-    if (!container) return;
-    constpresets: Record<string, Array<{ total: number; highlight: number; label: string }>> = {
-      "5D": [
-        { total: 56, highlight: 42, label: "Mon" },
-        { total: 74, highlight: 48, label: "Tue" },
-        { total: 82, highlight: 52, label: "Wed" },
-        { total: 91, highlight: 58, label: "Thu" },
-        { total: 79, highlight: 46, label: "Fri" },
-        { total: 86, highlight: 54, label: "Sat" },
-      ],
-      "2W": [
-        { total: 62, highlight: 40, label: "D1" },
-        { total: 68, highlight: 45, label: "D3" },
-        { total: 88, highlight: 60, label: "D6" },
-        { total: 76, highlight: 49, label: "D9" },
-        { total: 94, highlight: 66, label: "D12" },
-        { total: 84, highlight: 55, label: "D14" },
-      ],
-      "1M": [
-        { total: 50, highlight: 34, label: "W1" },
-        { total: 72, highlight: 50, label: "W2" },
-        { total: 85, highlight: 58, label: "W3" },
-        { total: 95, highlight: 68, label: "W4" },
-        { total: 81, highlight: 52, label: "W5" },
-        { total: 90, highlight: 62, label: "Now" },
-      ],
-      "6M": [
-        { total: 48, highlight: 32, label: "M1" },
-        { total: 64, highlight: 44, label: "M2" },
-        { total: 79, highlight: 53, label: "M3" },
-        { total: 87, highlight: 61, label: "M4" },
-        { total: 92, highlight: 65, label: "M5" },
-        { total: 96, highlight: 70, label: "M6" },
-      ],
-      "1Y": [
-        { total: 45, highlight: 30, label: "Q1" },
-        { total: 66, highlight: 46, label: "Q2" },
-        { total: 78, highlight: 54, label: "Q3" },
-        { total: 89, highlight: 63, label: "Q4" },
-        { total: 93, highlight: 67, label: "YTD" },
-        { total: 98, highlight: 72, label: "Now" },
-      ],
+  constructor(private readonly request: PortalFetch,
+              private readonly syncDecisions: (rows: ElaraDecisionRow[], empty: string) => void) {
+    const sections: Record<string, string> = {
+      dashboard: "apex-hero-top", projects: "apex-market-section", calendar: "apex-ledger-card",
+      reporting: "apex-legacy-workspace", employees: "apex-inventory", support: "apex-health-section",
     };
-    const series = presets[windowKey] || presets["5D"];
-    container.innerHTML = series
-      .map(
-        (item) => `
-        <div class="apex-candle-col" title="${item.label}: ${item.total}%">
-          <div class="apex-candle-pillar" style="height: ${item.total}%">
-            <span class="apex-candle-cap"></span>
-            <div class="apex-candle-core" style="height: ${item.highlight}%"></div>
-          </div>
-        </div>`
-      )
-      .join("");
-  }
-
-  private bindSidebarNavigation(): void {
-    const navItems = document.querySelectorAll<HTMLElement>("[data-apex-nav]");
-    navItems.forEach((btn) => {
-      btn.addEventListener("click", () => {
-        navItems.forEach((el) => el.classList.remove("is-active"));
-        btn.classList.add("is-active");
-        const target = btn.getAttribute("data-apex-nav") || "dashboard";
-        this.activeNavSection = target;
-        this.scrollToSection(target);
-      });
+    const scroll = (section: string) => {
+      if (section === "settings") return this.el("open-account").click();
+      const admin = this.el("admin-workspace").classList.contains("active-workspace");
+      const target = admin && ["projects", "support"].includes(section)
+        ? document.querySelector(section === "projects" ? ".bento-admin-market" : ".bento-admin-health")
+        : this.el(sections[section]);
+      target?.scrollIntoView({ behavior: "smooth" });
+    };
+    this.bindChoice("[data-apex-nav]", btn => scroll(btn.dataset.apexNav!));
+    this.bindChoice("[data-bars]", btn => { this.bars = Number(btn.dataset.bars); this.charts(); });
+    this.bindChoice("[data-series]", btn => {
+      this.series = btn.dataset.series === "equity" ? "equity" : "net_pnl";
+      this.charts();
+    });
+    this.el("apex-insight-details-btn").onclick = () => scroll("support");
+    this.el("apex-impressions-see-all").onclick = () => scroll("projects");
+    this.el("apex-refresh").onclick = () => this.refresh();
+    this.el("apex-latest").onclick = () => this.showReport(this.snapshot?.decisions[0]?.trace_id);
+    this.dialog.addEventListener("close", () => this.replayRequest?.abort());
+    this.search.addEventListener("input", () => this.ledger());
+    window.addEventListener("keydown", event => {
+      if (!this.dialog.open && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        const input = this.el("quick-command") as HTMLInputElement;
+        input.focus();
+        input.select();
+      }
     });
   }
 
-  private scrollToSection(section: string): void {
-    const map: Record<string, string> = {
-      dashboard: "apex-hero-top",
-      projects: "apex-market-section",
-      calendar: "apex-decisions-section",
-      reporting: "apex-legacy-workspace",
-      employees: "apex-ledger-card",
-      support: "apex-health-section",
-      settings: "open-account",
-    };
-    if (section === "settings") {
-      const accountBtn = document.getElementById("open-account");
-      if (accountBtn) accountBtn.click();
+  private el(id: string) { return document.getElementById(id)!; }
+
+  private set(id: string, value?: string | null) {
+    this.el("apex-" + id).textContent = value || "—";
+  }
+
+  private amount(n?: number | null) {
+    return n != null && Number.isFinite(n) ? this.amounts.format(n) : "—";
+  }
+
+  private percent(n?: number | null) {
+    return n != null && Number.isFinite(n) ? n.toFixed(2) + "%" : "—";
+  }
+
+  private bindChoice(selector: string, select: (button: HTMLElement) => void) {
+    const buttons = document.querySelectorAll<HTMLElement>(selector);
+    buttons.forEach(button => button.addEventListener("click", () => {
+      buttons.forEach(other => {
+        other.classList.toggle("is-active", button === other);
+        other.setAttribute("aria-pressed", String(button === other));
+      });
+      select(button);
+    }));
+  }
+
+  private async get<T>(url: string, controller = new AbortController()): Promise<T> {
+    const timeout = window.setTimeout(() => controller.abort(), 10000);
+    try {
+      const reply = await this.request<T>(url, { signal: controller.signal, cache: "no-store" });
+      if (reply?.status === 409) throw Error("Audit integrity failed");
+      if (!reply?.ok || controller.signal.aborted) throw Error("Request failed");
+      return reply.data;
+    } finally {
+      window.clearTimeout(timeout);
+    }
+  }
+
+  async refresh() {
+    if (this.pending) return;
+    this.pending = true;
+    const button = this.el("apex-refresh") as HTMLButtonElement;
+    button.disabled = true;
+    try {
+      const data = await this.get<TradingSnapshot>("/api/trading/dashboard");
+      if (!data?.health || !["paper", "live", "unknown"].includes(data.mode)) throw Error("Missing snapshot");
+      this.render(data);
+    } catch {
+      this.render(null);
+    } finally {
+      this.pending = button.disabled = false;
+    }
+  }
+
+  private render(data: TradingSnapshot | null) {
+    if (this.dialog.open && (data?.integrity_ok !== true || data.mode !== this.snapshot?.mode)) {
+      this.dialog.close();
+    }
+    this.snapshot = data;
+    const account = data?.account;
+    const health = data?.health;
+    const audit = data?.integrity_ok;
+    const mode = data?.mode ?? "unknown";
+    this.set("mode", mode.toUpperCase());
+    this.el("apex-mode").dataset.mode = mode;
+    const notes = [];
+    if (!data) notes.push("Trading data unavailable. Retry refresh.");
+    else {
+      if (health?.stale) notes.push("Stale trader heartbeat");
+      if (audit === false) notes.push("Audit integrity failed");
+      if (!account) notes.push("Account unavailable");
+      if (data.as_of) notes.push("As of " + data.as_of);
+      else notes.push("No market timestamp");
+    }
+    this.set("freshness", notes.join(" · "));
+    this.el("apex-freshness").classList.toggle("apex-warning", !account || !!health?.stale || audit === false);
+    this.set("trader", health?.trader);
+    this.set("exchange", health?.exchange);
+    this.set("feed", health?.feed);
+    this.set("blocked", health?.blocked == null ? null : health.blocked ? "Blocked" : "Off");
+    this.set("integrity", audit == null ? "Unavailable" : audit ? "Verified" : "Failed");
+    this.set("kpi-pnl", this.amount(account?.net_pnl));
+    this.set("return", account && account.initial_cash > 0
+      ? this.percent(100 * account.net_pnl / account.initial_cash) : null);
+    this.el("apex-return").classList.toggle("apex-delta-up", (account?.net_pnl ?? 0) > 0);
+    this.el("apex-return").classList.toggle("apex-delta-down", (account?.net_pnl ?? 0) < 0);
+    this.set("kpi-orders", account && data ? String(data.pending_orders.length) : null);
+    this.set("orders-total", account ? account.order_count + " total" : null);
+    this.set("drawdown", this.percent(account?.drawdown_pct));
+    this.set("exposure", account?.exposure_pct != null ? this.percent(account.exposure_pct) + " exposed" : null);
+    this.set("total-equity", this.amount(account?.equity));
+    this.set("quote", ["Portfolio equity", data?.symbol?.split("/")[1]].filter(Boolean).join(" · "));
+    this.set("realized", this.amount(account?.realized_pnl));
+    this.set("unrealized", this.amount(account?.unrealized_pnl));
+    this.set("cash", this.amount(account?.available_cash));
+    this.set("fees", this.amount(account?.fees));
+    this.set("market-headline-symbol", data?.symbol);
+    const rows = audit === true ? data!.decisions : [];
+    const last = rows[0];
+    this.set("signal", last && [last.symbol, last.direction].join(" · "));
+    this.set("strategy", last?.strategy_id);
+    this.set("outcome", last?.status ?? (audit === true ? "No decisions yet" : "No verified audit data"));
+    (this.el("apex-latest") as HTMLButtonElement).disabled = !last?.trace_id;
+    this.charts();
+    this.table("positions", data?.positions.map(p => [p.symbol, this.amount(p.amount), this.amount(p.avg_price),
+      this.amount(p.mark_price), this.amount(p.unrealized_pnl)]) ?? [], account ? "No open positions" : "Account unavailable");
+    this.table("orders", data?.pending_orders.map(o => [o.symbol, o.side, this.amount(o.price), this.amount(o.amount),
+      this.amount(o.remaining), o.status, o.execution_id]) ?? [], account ? "No pending orders" : "Account unavailable");
+    this.table("strategies", audit === true ? data!.strategies.map(s => [s.strategy_id, s.decisions, s.fills,
+      this.amount(s.realized_pnl), this.amount(s.fees)]) : [], audit === true ? "No strategy activity" : "No verified audit data");
+    this.ledger();
+    this.syncDecisions(rows, audit === true ? "No decisions yet" : "No verified audit data");
+  }
+
+  private table(id: string, rows: (string | number | HTMLElement)[][], empty: string) {
+    const body = this.el("apex-" + id) as HTMLTableSectionElement;
+    const headers = body.closest("table")!.tHead!.rows[0].cells;
+    body.replaceChildren();
+    if (!rows.length) {
+      const cell = body.insertRow().insertCell();
+      cell.colSpan = headers.length;
+      cell.textContent = empty;
+    }
+    for (const row of rows) {
+      const tr = body.insertRow();
+      row.forEach((value, index) => {
+        const cell = tr.insertCell();
+        cell.dataset.label = headers[index].textContent!;
+        if (value instanceof HTMLElement) cell.append(value);
+        else cell.textContent = String(value ?? "—");
+      });
+    }
+  }
+
+  private ledger() {
+    const verified = this.snapshot?.integrity_ok === true;
+    const query = this.search.value.trim().toLowerCase();
+    const rows = verified ? this.snapshot!.decisions.filter(row =>
+      !query || Object.values(row).join(" ").toLowerCase().includes(query)) : [];
+    this.table("decision-tbody", rows.map(row => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "apex-small-btn";
+      button.disabled = !row.trace_id;
+      button.textContent = "Replay";
+      button.onclick = () => this.showReport(row.trace_id);
+      const reason = row.entry_reason?.split(" | trace=")[0];
+      return [row.symbol + "\n" + (row.strategy_id || "—"), row.direction + "\n" + row.status,
+        row.confidence == null ? "—" : this.percent(100 * row.confidence), reason || "—", row.entry_time,
+        (row.trace_id || "—") + "\n" + (row.execution_id || "—"), button];
+    }), !verified ? "No verified audit data" : query ? "No matching decisions" : "No decisions yet");
+  }
+
+  private async showReport(trace?: string) {
+    if (!trace || !this.snapshot?.integrity_ok) return;
+    this.replayRequest?.abort();
+    const request = this.replayRequest = new AbortController();
+    this.set("replay-summary", "Loading decision…");
+    this.set("replay-evidence", trace);
+    this.set("replay-json");
+    this.dialog.showModal();
+    try {
+      const path = "/api/trading/decisions/" + encodeURIComponent(trace) + "/replay";
+      const replay = await this.get<ElaraDecisionReplay>(path, request);
+      if (!replay.integrity_ok || replay.trace_id !== trace) {
+        this.set("replay-summary", "Unable to verify this decision.");
+        return;
+      }
+      const report = replay.report;
+      this.set("replay-summary", report.summary);
+      this.set("replay-evidence", [trace, report.outcome, report.regime, ...report.reasons].filter(Boolean).join(" · "));
+      this.set("replay-json", JSON.stringify(replay, null, 2));
+    } catch (error) {
+      if (request === this.replayRequest) {
+        this.set("replay-summary", error instanceof Error && error.message === "Audit integrity failed"
+          ? "Audit integrity failed. Unable to verify this decision." : "Report unavailable. Try replay again.");
+      }
+    }
+  }
+
+  private charts() {
+    const bars = this.snapshot?.integrity_ok === true ? this.snapshot.history.slice(-this.bars) : [];
+    const last = bars[bars.length - 1];
+    this.set("market-headline-price", this.amount(last?.close));
+    this.set("bar-detail", last && this.barDetail(last));
+    this.plot("market-chart", bars, "ohlc");
+    this.plot("portfolio-chart", bars, this.series);
+  }
+
+  private barDetail(bar: PaperBar) {
+    return [["O", bar.open], ["H", bar.high], ["L", bar.low], ["C", bar.close], ["Vol", bar.volume]]
+      .map(([key, value]) => key + " " + this.amount(Number(value))).join(" · ");
+  }
+
+  private plot(id: string, bars: PaperBar[], key: "ohlc" | "equity" | "net_pnl") {
+    const host = this.el("apex-" + id);
+    const values = bars.flatMap(b => key === "ohlc" ? [b.open, b.low, b.high, b.close] : [b[key]]);
+    if (!bars.length || !values.every(Number.isFinite)) {
+      host.onkeydown = null;
+      for (const attr of ["tabindex", "role", "aria-label", "aria-valuemin", "aria-valuemax", "aria-valuenow", "aria-valuetext"]) {
+        host.removeAttribute(attr);
+      }
+      host.textContent = bars.length ? "Incomplete history" : "No recorded history";
       return;
     }
-    const targetId = map[section];
-    const targetEl = targetId ? document.getElementById(targetId) : null;
-    if (targetEl) {
-      targetEl.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
-  }
-
-  private bindTimeframePills(): void {
-    const pills = document.querySelectorAll<HTMLButtonElement>("[data-apex-range]");
-    pills.forEach((pill) => {
-      pill.addEventListener("click", () => {
-        pills.forEach((p) => p.classList.remove("is-active"));
-        pill.classList.add("is-active");
-        this.activeTimeframe = pill.getAttribute("data-apex-range") || "12m";
-        this.applyRangeMultiplier(this.activeTimeframe);
-      });
-    });
-  }
-
-  private applyRangeMultiplier(range: string): void {
-    const revEl = document.getElementById("apex-kpi-pnl");
-    const ordEl = document.getElementById("apex-kpi-orders");
-    const avgEl = document.getElementById("apex-kpi-winrate");
-    const presets: Record<string, { pnl: string; orders: string; edge: string }> = {
-      "12m": { pnl: "$14,820", orders: "1,420", edge: "$104.36" },
-      "30d": { pnl: "$4,290", orders: "384", edge: "$96.18" },
-      "7d": { pnl: "$1,940", orders: "182", edge: "$93.50" },
-      "24h": { pnl: "$1,280", orders: "140", edge: "$91.42" },
+    const high = Math.max(...values);
+    const low = Math.min(...values);
+    const dx = 480 / bars.length;
+    const x = (index: number) => (index + .5) * dx;
+    const y = (value: number) => high === low ? 100 : 190 - 180 * (value - low) / (high - low);
+    const chart = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    chart.setAttribute("viewBox", "0 0 480 200");
+    chart.setAttribute("preserveAspectRatio", "none");
+    const path = (d: string, color: string, width: number) => {
+      const item = document.createElementNS(chart.namespaceURI, "path");
+      item.setAttribute("d", d);
+      item.setAttribute("stroke", "var(--apex-" + color + ")");
+      item.setAttribute("stroke-width", String(width));
+      item.setAttribute("fill", "none");
+      chart.append(item);
     };
-    const chosen = presets[range] || presets["24h"];
-    if (revEl && !revEl.dataset.liveBound) revEl.textContent = chosen.pnl;
-    if (ordEl && !ordEl.dataset.liveBound) ordEl.textContent = chosen.orders;
-    if (avgEl && !avgEl.dataset.liveBound) avgEl.textContent = chosen.edge;
-  }
-
-  private bindBarWindowTabs(): void {
-    const tabs = document.querySelectorAll<HTMLButtonElement>("[data-apex-window]");
-    tabs.forEach((tab) => {
-      tab.addEventListener("click", () => {
-        tabs.forEach((t) => t.classList.remove("is-active"));
-        tab.classList.add("is-active");
-        const key = tab.getAttribute("data-apex-window") || "5D";
-        this.activeBarWindow = key;
-        this.renderImpressionsBars(key);
+    if (key === "ohlc") {
+      bars.forEach((bar, index) => {
+        const color = bar.close >= bar.open ? "emerald" : "rose";
+        const line = "M" + x(index) + " ";
+        path(line + y(bar.high) + "V" + y(bar.low), color, 1.5);
+        const top = y(Math.max(bar.open, bar.close));
+        path(line + top + "v" + Math.max(1.5, Math.abs(y(bar.close) - y(bar.open))), color, Math.min(dx * .72, 26));
       });
-    });
-  }
-
-  private bindThemeSwitch(): void {
-    const darkBtn = document.getElementById("apex-theme-dark");
-    const lightBtn = document.getElementById("apex-theme-light");
-    const legacyToggle = document.getElementById("theme-toggle-btn");
-
-    if (darkBtn && lightBtn) {
-      darkBtn.addEventListener("click", () => {
-        darkBtn.classList.add("is-active");
-        lightBtn.classList.remove("is-active");
-        document.body.setAttribute("data-apex-mode", "dark");
-        if (document.body.getAttribute("data-theme") !== "tokyo-night" && legacyToggle) {
-          legacyToggle.click();
-        }
-      });
-      lightBtn.addEventListener("click", () => {
-        lightBtn.classList.add("is-active");
-        darkBtn.classList.remove("is-active");
-        document.body.setAttribute("data-apex-mode", "light");
-        if (document.body.getAttribute("data-theme") === "tokyo-night" && legacyToggle) {
-          legacyToggle.click();
-        }
-      });
+    } else {
+      const points = bars.map((bar, index) => x(index) + " " + y(bar[key]));
+      path("M" + points.join("L") + (bars.length === 1 ? "h5" : ""), "accent-blue", 4);
     }
-  }
-
-  private bindKeyboardShortcuts(): void {
-    window.addEventListener("keydown", (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+    const scale = document.createElement("div");
+    scale.textContent = this.amount(low) + " – " + this.amount(high);
+    const label = document.createElement("div");
+    const cursor = document.createElementNS(chart.namespaceURI, "line");
+    cursor.setAttribute("y2", "200");
+    cursor.setAttribute("stroke", "currentColor");
+    cursor.setAttribute("stroke-dasharray", "4");
+    chart.append(cursor);
+    let selected = bars.length - 1;
+    const inspect = (index: number) => {
+      selected = Math.min(bars.length - 1, Math.max(0, index));
+      const bar = bars[selected];
+      cursor.setAttribute("x1", String(x(selected)));
+      cursor.setAttribute("x2", String(x(selected)));
+      label.textContent = bar.timestamp + (key === "ohlc" ? "" : " · " + this.amount(bar[key]));
+      if (key === "ohlc") this.set("bar-detail", this.barDetail(bar));
+      host.setAttribute("aria-valuenow", String(selected + 1));
+      host.setAttribute("aria-valuetext", label.textContent + (key === "ohlc" ? " " + this.barDetail(bar) : ""));
+    };
+    host.tabIndex = 0;
+    host.setAttribute("role", "slider");
+    host.setAttribute("aria-label", key === "ohlc" ? "Market candles" : key === "equity" ? "Equity" : "Net P&L");
+    host.setAttribute("aria-valuemin", "1");
+    host.setAttribute("aria-valuemax", String(bars.length));
+    host.onkeydown = event => {
+      if (["ArrowLeft", "ArrowRight"].includes(event.key)) {
         event.preventDefault();
-        const searchInput = document.getElementById("quick-command") as HTMLInputElement | null;
-        if (searchInput) {
-          searchInput.focus();
-          searchInput.select();
-        }
+        inspect(selected + (event.key === "ArrowLeft" ? -1 : 1));
       }
-    });
-  }
-
-  private bindTableSearch(): void {
-    const searchInput = document.getElementById("apex-table-search") as HTMLInputElement | null;
-    if (!searchInput) return;
-    searchInput.addEventListener("input", () => {
-      const query = searchInput.value.trim().toLowerCase();
-      const rows = document.querySelectorAll<HTMLTableRowElement>("#apex-decision-tbody tr");
-      rows.forEach((row) => {
-        const text = (row.textContent || "").toLowerCase();
-        row.style.display = !query || text.includes(query) ? "" : "none";
-      });
-    });
-  }
-
-  private observePortalMetrics(): void {
-    const syncFromDom = (): void => {
-      const equityRaw = document.getElementById("stat-equity")?.textContent?.trim() || "";
-      const winrateRaw = document.getElementById("stat-winrate")?.textContent?.trim() || "";
-      const tradesRaw = document.getElementById("stat-trades")?.textContent?.trim() || "";
-      const whoamiRaw = document.getElementById("whoami")?.textContent?.trim() || "";
-      const cryptoPrice = document.getElementById("user-crypto-price")?.textContent?.trim() || "";
-      const cryptoSymbol = document.getElementById("user-crypto-symbol")?.textContent?.trim() || "";
-
-      if (equityRaw && equityRaw !== "-") {
-        const totalEquityEl = document.getElementById("apex-total-equity");
-        if (totalEquityEl) totalEquityEl.textContent = equityRaw.startsWith("$") ? equityRaw : `$ ${equityRaw}`;
-      }
-      if (tradesRaw && tradesRaw !== "-") {
-        const ordEl = document.getElementById("apex-kpi-orders");
-        if (ordEl) {
-          ordEl.textContent = tradesRaw;
-          ordEl.dataset.liveBound = "1";
-        }
-      }
-      if (winrateRaw && winrateRaw !== "-") {
-        const avgEl = document.getElementById("apex-kpi-winrate");
-        if (avgEl) {
-          avgEl.textContent = winrateRaw;
-          avgEl.dataset.liveBound = "1";
-        }
-      }
-      if (whoamiRaw && !whoamiRaw.includes("Memuat")) {
-        const profileNameEl = document.getElementById("apex-user-name");
-        if (profileNameEl) {
-          const cleanName = whoamiRaw.split("(")[0].replace(/User:|Logged in as/i, "").trim();
-          if (cleanName) profileNameEl.textContent = cleanName;
-        }
-      }
-      if (cryptoPrice && cryptoPrice !== "-") {
-        const impPriceEl = document.getElementById("apex-market-headline-price");
-        const impTitleEl = document.getElementById("apex-market-headline-symbol");
-        if (impPriceEl) impPriceEl.textContent = cryptoPrice.startsWith("$") ? cryptoPrice : `$${cryptoPrice}`;
-        if (impTitleEl && cryptoSymbol && cryptoSymbol !== "-") {
-          impTitleEl.textContent = `${cryptoSymbol} • REALTIME PULSE`;
-        }
-      }
-      this.syncDecisionRows();
     };
-
-    window.setInterval(syncFromDom, 2500);
-    window.setTimeout(syncFromDom, 800);
-  }
-
-  private syncDecisionRows(): void {
-    const sourceTbody = document.querySelector("#decision-table tbody");
-    const targetTbody = document.getElementById("apex-decision-tbody");
-    if (!sourceTbody || !targetTbody) return;
-
-    const sourceRows = Array.from(sourceTbody.querySelectorAll("tr"));
-    if (sourceRows.length === 0) return;
-
-    const parsed: ElaraDecisionRow[] = sourceRows.slice(0, 8).map((tr) => {
-      const cells = tr.querySelectorAll("td");
-      return {
-        timestamp: cells[0]?.textContent?.trim() || "Just now",
-        symbol: cells[1]?.textContent?.trim() || "BTC/USDT",
-        direction: cells[2]?.textContent?.trim() || "LONG",
-        status: cells[3]?.textContent?.trim() || "Approved",
-        reason: cells[4]?.textContent?.trim() || "reasoned_decision_approved",
-      };
-    });
-
-    if (parsed.length === 1 && parsed[0].symbol === "") return;
-
-    targetTbody.innerHTML = parsed
-      .map((item, idx) => {
-        const isApproved = /approved|open|active|buy|long|passed/i.test(item.status);
-        const badgeClass = isApproved ? "apex-status-paid" : "apex-status-pending";
-        const badgeLabel = isApproved ? "Approved" : item.status || "Hold";
-        const handle = `@${item.symbol.toLowerCase().replace(/[^a-z0-9]/g, "")}`;
-        const initials = item.symbol.slice(0, 2).toUpperCase() || "EL";
-        return `
-          <tr>
-            <td class="apex-td-check"><input type="checkbox" aria-label="Select row ${idx + 1}"></td>
-            <td>
-              <div class="apex-user-cell">
-                <span class="apex-avatar apex-avatar-${(idx % 3) + 1}">${initials}</span>
-                <div>
-                  <div class="apex-user-title">${item.symbol} (${item.direction})</div>
-                  <div class="apex-user-sub">${handle}</div>
-                </div>
-              </div>
-            </td>
-            <td class="apex-td-muted">${item.reason}</td>
-            <td class="apex-td-muted">${item.timestamp}</td>
-            <td><span class="apex-status-pill ${badgeClass}">• ${badgeLabel}</span></td>
-            <td class="apex-td-amount">100.0%</td>
-            <td class="apex-td-actions">
-              <button type="button" class="apex-icon-btn" title="Inspect trace">✎</button>
-            </td>
-          </tr>`;
-      })
-      .join("");
+    chart.onpointermove = event => {
+      const bounds = chart.getBoundingClientRect();
+      inspect(Math.floor((event.clientX - bounds.left) * bars.length / bounds.width));
+    };
+    chart.onpointerleave = () => inspect(bars.length - 1);
+    host.replaceChildren(scale, chart, label);
+    inspect(selected);
   }
 }

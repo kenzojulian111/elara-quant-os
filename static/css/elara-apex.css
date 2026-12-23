@@ -13,7 +13,7 @@
   --apex-border-highlight: rgba(255, 255, 255, 0.14);
   --apex-text-primary: #f3f5fb;
   --apex-text-secondary: #8c93a8;
-  --apex-text-muted: #5c6378;
+  --apex-text-muted: #8d97ae;
   --apex-accent-blue: #6e8efb;
   --apex-accent-glow: rgba(122, 150, 255, 0.32);
   --apex-emerald: #2ed573;
@@ -46,7 +46,10 @@ body.apex-body[data-apex-mode="light"] {
   --apex-border-highlight: rgba(15, 23, 42, 0.15);
   --apex-text-primary: #0f172a;
   --apex-text-secondary: #475569;
-  --apex-text-muted: #64748b;
+  --apex-text-muted: #586883;
+  --apex-rose: #af193f;
+  --apex-amber: #87520b;
+  --apex-emerald: #177541;
 }
 
 /* Outer Window Frame */
@@ -176,6 +179,8 @@ body.apex-body[data-apex-mode="light"] {
   padding: 1px 5px;
 }
 
+.apex-command-actions { display: flex; gap: 6px; align-items: center; }
+
 /* Navigation Groups */
 .apex-nav-group {
   display: flex;
@@ -225,49 +230,6 @@ body.apex-body[data-apex-mode="light"] {
   width: 16px;
   text-align: center;
   opacity: 0.85;
-}
-
-/* Verify Device / QR Bottom Card */
-.apex-verify-card {
-  margin-top: auto;
-  background: linear-gradient(180deg, rgba(25, 29, 43, 0.9), rgba(16, 19, 29, 0.95));
-  border: 1px solid var(--apex-border-highlight);
-  border-radius: 14px;
-  padding: 14px;
-  text-align: center;
-}
-
-.apex-verify-title {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--apex-text-primary);
-  margin: 0 0 4px;
-  text-align: left;
-}
-
-.apex-verify-desc {
-  font-size: 11px;
-  line-height: 1.4;
-  color: var(--apex-text-secondary);
-  margin: 0 0 12px;
-  text-align: left;
-}
-
-.apex-qr-box {
-  width: 96px;
-  height: 96px;
-  margin: 0 auto 12px;
-  padding: 6px;
-  background: #ffffff;
-  border-radius: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.apex-qr-svg {
-  width: 100%;
-  height: 100%;
 }
 
 .apex-verify-btn {
@@ -529,7 +491,7 @@ body.apex-body[data-apex-mode="light"] {
 /* Middle 3-Column Bento Grid */
 .apex-bento-middle {
   display: grid;
-  grid-template-columns: 1.05fr 1fr 1.05fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
   align-items: stretch;
 }
@@ -548,12 +510,6 @@ body.apex-body[data-apex-mode="light"] {
   gap: 16px;
 }
 
-.apex-rev-top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-}
-
 .apex-rev-title {
   font-size: 13px;
   color: var(--apex-text-secondary);
@@ -567,67 +523,9 @@ body.apex-body[data-apex-mode="light"] {
   margin: 0 0 6px;
 }
 
-.apex-rev-period {
-  font-size: 12px;
-  color: var(--apex-text-muted);
-}
-
-.apex-rev-period strong {
-  color: var(--apex-text-primary);
-  margin-right: 6px;
-}
-
-.apex-circle-icon-btn {
-  width: 34px;
-  height: 34px;
-  border-radius: 999px;
-  border: 1px solid var(--apex-border-highlight);
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--apex-text-secondary);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-
-.apex-progress-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.apex-progress-meta {
-  font-size: 12px;
-  color: var(--apex-text-secondary);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.apex-progress-track {
-  height: 10px;
-  background: rgba(255, 255, 255, 0.06);
-  border-radius: 999px;
-  overflow: hidden;
-  position: relative;
-}
-
-.apex-progress-fill {
-  width: 58%;
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #748ffc 0%, #ffffff 100%);
-  box-shadow: 0 0 18px rgba(255, 255, 255, 0.65);
-}
-
-.apex-progress-sub {
-  font-size: 11.5px;
-  color: var(--apex-text-muted);
-}
-
 .apex-mini-stats-row {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   padding-top: 8px;
   border-top: 1px solid var(--apex-border);
@@ -645,75 +543,6 @@ body.apex-body[data-apex-mode="light"] {
   color: var(--apex-text-primary);
 }
 
-.apex-dual-btns {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-
-.apex-action-btn {
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid var(--apex-border-highlight);
-  border-radius: 10px;
-  color: var(--apex-text-primary);
-  font-size: 12px;
-  font-weight: 500;
-  padding: 9px 12px;
-  cursor: pointer;
-  transition: background 0.15s ease;
-}
-
-.apex-action-btn:hover {
-  background: rgba(255, 255, 255, 0.1);
-}
-
-/* Center Top Card: Customer Rating / AI Decision Confidence */
-.apex-rating-card {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.apex-rating-grid {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.apex-rating-kicker {
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--apex-text-muted);
-  margin-bottom: 6px;
-}
-
-.apex-rating-score {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 15px;
-  font-weight: 700;
-}
-
-.apex-star {
-  color: var(--apex-amber);
-}
-
-.apex-rating-overall {
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--apex-text-muted);
-}
-
-.apex-spline-svg {
-  width: 135px;
-  height: 64px;
-  overflow: visible;
-}
-
 .apex-info-banner {
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid var(--apex-border);
@@ -726,7 +555,7 @@ body.apex-body[data-apex-mode="light"] {
   justify-content: space-between;
 }
 
-/* Center Bottom Card: User Insight / Operator Readiness Score */
+/* Decision and engine status */
 .apex-insight-card {
   display: flex;
   flex-direction: column;
@@ -756,74 +585,11 @@ body.apex-body[data-apex-mode="light"] {
   cursor: pointer;
 }
 
-.apex-credit-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.apex-credit-headline {
-  font-size: 13.5px;
-  color: var(--apex-text-secondary);
-}
-
-.apex-credit-headline strong {
-  color: var(--apex-text-primary);
-  font-weight: 700;
-}
-
-.apex-credit-sub {
-  font-size: 11px;
-  color: var(--apex-text-muted);
-  margin-top: 3px;
-}
-
-.apex-emoji-badge {
-  font-size: 22px;
-}
-
-.apex-seg-bars {
-  display: grid;
-  grid-template-columns: repeat(28, 1fr);
-  gap: 4px;
-  height: 22px;
-  align-items: stretch;
-}
-
-.apex-seg-bar {
-  border-radius: 3px;
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.apex-seg-bar.is-active {
-  background: linear-gradient(180deg, #b8c8ff 0%, #5c7cfa 100%);
-  box-shadow: 0 0 8px rgba(108, 138, 255, 0.45);
-}
-
-/* Right Card: Impressions / Market Realtime Overview */
 .apex-impressions-card {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: 12px;
-}
-
-.apex-imp-AssetRow {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.apex-imp-icon {
-  width: 30px;
-  height: 30px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--apex-border-highlight);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 13px;
 }
 
 .apex-imp-kicker {
@@ -837,98 +603,6 @@ body.apex-body[data-apex-mode="light"] {
   font-size: 19px;
   font-weight: 700;
   letter-spacing: -0.02em;
-}
-
-.apex-window-tabs {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid var(--apex-border);
-  border-radius: 8px;
-  padding: 2px;
-}
-
-.apex-window-tab {
-  background: transparent;
-  border: none;
-  color: var(--apex-text-muted);
-  font-size: 11px;
-  font-weight: 600;
-  padding: 5px 0;
-  border-radius: 6px;
-  cursor: pointer;
-}
-
-.apex-window-tab.is-active {
-  background: rgba(255, 255, 255, 0.09);
-  color: var(--apex-text-primary);
-}
-
-.apex-chart-area {
-  display: grid;
-  grid-template-columns: 36px 1fr;
-  gap: 10px;
-  height: 140px;
-  align-items: stretch;
-  padding-top: 6px;
-}
-
-.apex-y-axis {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  font-size: 10px;
-  color: var(--apex-text-muted);
-}
-
-.apex-candle-bars {
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  gap: 12px;
-  align-items: end;
-  height: 100%;
-  padding: 0 6px;
-}
-
-.apex-candle-col {
-  height: 100%;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-}
-
-.apex-candle-pillar {
-  width: 24px;
-  border-radius: 6px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(120, 140, 220, 0.06) 100%);
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.07);
-}
-
-.apex-candle-cap {
-  position: absolute;
-  top: 26%;
-  left: 3px;
-  right: 3px;
-  height: 3px;
-  border-radius: 999px;
-  background: #ffffff;
-  box-shadow: 0 0 10px #ffffff;
-}
-
-.apex-candle-core {
-  width: 100%;
-  background: linear-gradient(180deg, rgba(165, 184, 255, 0.72) 0%, rgba(92, 112, 198, 0.22) 100%);
-  border-radius: 4px 4px 0 0;
-}
-
-.apex-imp-foot {
-  font-size: 11px;
-  color: var(--apex-text-muted);
 }
 
 /* ======================== BOTTOM TABLE CARD ======================== */
@@ -988,85 +662,8 @@ body.apex-body[data-apex-mode="light"] {
   vertical-align: middle;
 }
 
-.apex-user-cell {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.apex-avatar {
-  width: 32px;
-  height: 32px;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 11px;
-  font-weight: 700;
-  color: #fff;
-  flex-shrink: 0;
-}
-
-.apex-avatar-1 {
-  background: linear-gradient(135deg, #4facfe, #00f2fe);
-}
-
-.apex-avatar-2 {
-  background: linear-gradient(135deg, #667eea, #764ba2);
-}
-
-.apex-avatar-3 {
-  background: linear-gradient(135deg, #f093fb, #f5576c);
-}
-
-.apex-user-title {
-  font-weight: 600;
-  color: var(--apex-text-primary);
-}
-
-.apex-user-sub {
-  font-size: 11px;
-  color: var(--apex-text-muted);
-}
-
 .apex-td-muted {
   color: var(--apex-text-secondary);
-}
-
-.apex-status-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px 9px;
-  border-radius: 6px;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.apex-status-paid {
-  background: var(--apex-emerald-bg);
-  color: var(--apex-emerald);
-  border: 1px solid rgba(46, 213, 115, 0.25);
-}
-
-.apex-status-pending {
-  background: rgba(247, 183, 49, 0.14);
-  color: var(--apex-amber);
-  border: 1px solid rgba(247, 183, 49, 0.28);
-}
-
-.apex-td-amount {
-  font-family: "JetBrains Mono", monospace;
-  font-weight: 600;
-  color: var(--apex-text-primary);
-}
-
-.apex-icon-btn {
-  background: transparent;
-  border: 1px solid var(--apex-border);
-  color: var(--apex-text-secondary);
-  border-radius: 6px;
-  padding: 4px 8px;
-  cursor: pointer;
 }
 
 /* Deep Operational Panels Below Main Bento Fold */
@@ -1078,12 +675,75 @@ body.apex-body[data-apex-mode="light"] {
 
 @media (max-width: 1120px) {
   .apex-window-frame {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     margin: 0;
     border-radius: 0;
   }
-  .apex-bento-middle,
-  .apex-kpi-row {
-    grid-template-columns: 1fr;
+  .apex-sidebar, .apex-nav-group {
+    flex-flow: row wrap;
+    align-items: center;
+    gap: 6px;
   }
+  .apex-brand-row { padding: 4px; border: 0; }
+  .apex-nav-group { flex: 1 1 100%; }
+  .apex-nav-label, #open-account { display: none; }
+  .apex-nav-btn { width: auto; }
+}
+
+.apex-topbar, .apex-topbar > div, .apex-kpi-body, .apex-table-header,
+.apex-subbar-actions, .apex-range-tabs { flex-wrap: wrap; }
+.apex-topbar { gap: 14px; }
+.apex-card, .apex-ops-divider, .apex-table-search { min-width: 0; overflow-wrap: anywhere; }
+.apex-main, .apex-card { font-variant-numeric: tabular-nums; }
+.apex-main { font-size: 13px; }
+.apex-card { color: var(--apex-text-primary); }
+.apex-insight-card { flex: 1; }
+.apex-history, .apex-health, #apex-bar-detail, #apex-freshness {
+  color: var(--apex-text-secondary);
+  font-size: 12px;
+  line-height: 1.65;
+}
+.apex-history svg {
+  display: block;
+  width: 100%;
+  height: 150px;
+  background: repeating-linear-gradient(to bottom, var(--apex-border) 0 1px, transparent 1px 25%);
+  cursor: crosshair;
+}
+.apex-history > div, #apex-bar-detail { font-size: 11px; }
+.apex-health {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px;
+  margin: 0;
+}
+.apex-health dd { text-align: right; color: var(--apex-text-primary); margin: 0; }
+.apex-body #apex-freshness.apex-warning { color: var(--apex-amber); }
+#apex-mode[data-mode="live"] { background: var(--apex-rose-bg); color: var(--apex-rose); border-color: currentColor; }
+#apex-mode[data-mode="paper"] { color: var(--apex-text-primary); border-color: var(--apex-accent-blue); }
+.apex-main button:disabled { cursor: default; opacity: 0.5; }
+#apex-inventory > h3 { margin: 0 0 12px; }
+#apex-inventory > .table-wrap + h3 { margin-top: 20px; }
+.apex-table-card .table-wrap { max-height: 430px; overflow: auto; background: var(--apex-bg-card); }
+.apex-ledger-table thead th { background: var(--apex-bg-card-elevated); }
+.apex-ledger-table td { white-space: pre-line; line-height: 1.5; }
+#apex-decision-tbody td:nth-child(4), #apex-decision-tbody td:nth-child(6) { min-width: 150px; }
+#apex-replay { width: min(660px, 94%); max-height: 85vh; position: fixed; line-height: 1.6; }
+#apex-replay::backdrop { background: rgba(4, 6, 20, .66); }
+#apex-replay summary { cursor: pointer; margin-top: 18px; }
+#apex-replay-json { white-space: pre-wrap; font-size: 12px; }
+@media (max-width: 860px) {
+  .apex-bento-middle, .apex-kpi-row { grid-template-columns: minmax(0, 1fr); }
+  .apex-topbar, .apex-subbar, .apex-content, .apex-card { padding: 12px; }
+  .apex-topbar-right { gap: 8px; }
+  .apex-range-tab { padding: 6px; }
+}
+@media (max-width: 760px) {
+  .apex-sidebar { padding: 12px; }
+  .apex-nav-group { display: grid; grid-template-columns: 1fr 1fr; }
+  .apex-nav-btn { font-size: 11px; gap: 5px; padding: 7px 3px; }
+  .apex-search-box { flex: 1; min-width: 165px; }
+  .apex-ledger-table tr + tr { margin-top: 22px; }
+  .apex-ledger-table tbody td { padding: 8px; margin: 2px 0; }
+  .apex-ledger-table td[colspan]::before { display: none; }
 }

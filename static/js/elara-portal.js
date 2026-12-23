@@ -91,6 +91,13 @@
     function applyTheme(theme, persist = true) {
         const nextTheme = normalizeTheme(theme);
         document.body.setAttribute('data-theme', nextTheme);
+        const mode = nextTheme === THEME_TOKYO_NIGHT ? 'dark' : 'light';
+        document.body.dataset.apexMode = mode;
+        for (const key of ['dark', 'light']) {
+            const control = document.getElementById('apex-theme-' + key);
+            control.classList.toggle('is-active', mode === key);
+            control.setAttribute('aria-pressed', String(mode === key));
+        }
         const btn = document.getElementById('theme-toggle-btn');
         if (btn) {
             btn.innerText = nextTheme === THEME_TOKYO_NIGHT
@@ -811,8 +818,8 @@
         stopDashboardRefreshLoop();
         const intervalMs = getDashboardRefreshIntervalMs();
         dashboardRefreshTimer = setInterval(async () => {
+            void apex.refresh();
             await loadUserDash();
-            await loadDecisionLog();
             await loadAdminDash();
             if (activityAutoRefreshEnabled) {
                 await loadAdminActivity({ resetOffset: false });
@@ -978,6 +985,10 @@
         const role = (currentProfile.role || 'user').toUpperCase();
         document.getElementById('whoami').innerText = `${name} (${email})`;
         document.getElementById('role-badge').innerText = role;
+        const displayName = (currentProfile.name || email).trim();
+        document.getElementById('apex-user-name').textContent = displayName;
+        document.getElementById('apex-avatar').textContent = displayName.split(/\s+/).slice(0, 2)
+            .map(word => word[0]).join('').toUpperCase();
         document.getElementById('admin-root').style.display = isAdminRole() ? 'block' : 'none';
         configureWorkspaceByRole();
     }
@@ -996,9 +1007,7 @@
         const memEl = document.getElementById('health-mem');
         const dbRateEl = document.getElementById('health-dblocks');
         const dbContentionEl = document.getElementById('health-db-contention');
-        document.getElementById('stat-equity').innerText = `$${toNum(tm.equity, 0).toFixed(2)}`;
-        document.getElementById('stat-winrate').innerText = `${(toNum(tm.win_rate, 0) * 100).toFixed(2)}%`;
-        document.getElementById('stat-trades').innerText = `${Math.trunc(toNum(tm.trade_count, 0))}`;
+        renderRecordedTrades('', tm);
         if (cpuEl) cpuEl.innerText = Number.isFinite(cpuPct) ? `${cpuPct.toFixed(1)}%` : 'n/a';
         if (memEl) memEl.innerText = Number.isFinite(memPct) ? `${memPct.toFixed(1)}%` : 'n/a';
         applyMetricSeverity(cpuEl, cpuPct, HEALTH_THRESHOLDS.cpuWarn, HEALTH_THRESHOLDS.cpuBad);
@@ -1064,12 +1073,19 @@
         });
     }
 
-    async function loadDecisionLog() {
-        const out = await fetchJson('/api/trading/decisions?limit=20');
-        if (!out || !out.ok) return;
-        const rows = out.data.items || [];
-        renderDecisionTable('decision-table', rows, 'Belum ada keputusan trading.');
-        renderDecisionTable('admin-decision-table', rows, 'Belum ada keputusan trading untuk audit admin.');
+    const apex = new ElaraApexDashboardController(fetchJson, (rows, empty) => {
+        renderDecisionTable('decision-table', rows, empty);
+        renderDecisionTable('admin-decision-table', rows, empty);
+    });
+
+    function renderRecordedTrades(prefix, metrics) {
+        // History may be disabled even when a current database observation exists.
+        const count = metrics.trade_count;
+        document.getElementById(prefix + 'stat-equity').textContent =
+            metrics.equity_available && metrics.equity != null ? fmtMarketPrice(metrics.equity) : '—';
+        document.getElementById(prefix + 'stat-winrate').textContent =
+            count > 0 && metrics.win_rate != null ? (100 * metrics.win_rate).toFixed(2) + '%' : '—';
+        document.getElementById(prefix + 'stat-trades').textContent = count ?? '—';
     }
 
     function formatTrendLabel(bucketIso, unit) {
@@ -2048,9 +2064,7 @@
         document.getElementById('admin-users-total').innerText = String(toNum(d.users_total, 0));
         document.getElementById('admin-users-admin').innerText = String(toNum(roles.admin, 0));
         document.getElementById('admin-users-super').innerText = String(toNum(roles.superuser, 0));
-        document.getElementById('admin-stat-equity').innerText = `$${toNum(tm.equity, 0).toFixed(2)}`;
-        document.getElementById('admin-stat-winrate').innerText = `${(toNum(tm.win_rate, 0) * 100).toFixed(2)}%`;
-        document.getElementById('admin-stat-trades').innerText = `${Math.trunc(toNum(tm.trade_count, 0))}`;
+        renderRecordedTrades('admin-', tm);
         if (cpuEl) cpuEl.innerText = Number.isFinite(cpuPct) ? `${cpuPct.toFixed(1)}%` : 'n/a';
         if (memEl) memEl.innerText = Number.isFinite(memPct) ? `${memPct.toFixed(1)}%` : 'n/a';
         applyMetricSeverity(cpuEl, cpuPct, HEALTH_THRESHOLDS.cpuWarn, HEALTH_THRESHOLDS.cpuBad);
@@ -2186,6 +2200,8 @@
     }
     document.getElementById('open-account').addEventListener('click', () => { window.location.href = '/account'; });
     document.getElementById('theme-toggle-btn').addEventListener('click', toggleTheme);
+    document.getElementById('apex-theme-dark').addEventListener('click', () => applyTheme(THEME_TOKYO_NIGHT));
+    document.getElementById('apex-theme-light').addEventListener('click', () => applyTheme(THEME_KYOTO));
     document.getElementById('alert-create-btn').addEventListener('click', createAlertRule);
     document.getElementById('alert-refresh-btn').addEventListener('click', refreshAlertPanel);
     document.getElementById('alert-evaluate-btn').addEventListener('click', evaluateAlertRulesNow);
@@ -2282,11 +2298,12 @@
         readActivityAutoRefreshSettings();
         refreshActivityPresetOptions();
         bindMarketControls();
+        void apex.refresh();
+        startDashboardRefreshLoop();
         await loadProfile();
         connectAdminActivityStream();
         await loadUserDash();
         await loadRealtimeMarket();
-        await loadDecisionLog();
         await loadAdminDash();
         await loadAdminUsers();
         await loadAdminActivity({ resetOffset: true });
@@ -2297,5 +2314,4 @@
             if (marketSocketConnected) return;
             await loadRealtimeMarket();
         }, MARKET_REFRESH_MS);
-        startDashboardRefreshLoop();
     })();

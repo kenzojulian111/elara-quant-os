@@ -34,7 +34,7 @@
                 <span class="apex-kbd">K</span>
             </div>
         </div>
-        <div style="display:flex; gap:6px; align-items:center; margin-top:-10px;">
+        <div class="apex-command-actions">
             <button class="apex-verify-btn" id="send-command" type="button" style="padding:5px 8px; font-size:11px;">Run Command</button>
             <span id="cmd-status" class="muted" style="font-size:10.5px;"></span>
         </div>
@@ -60,7 +60,7 @@
             </button>
             <button type="button" class="apex-nav-btn" data-apex-nav="employees">
                 <span class="apex-nav-icon">⚡</span>
-                <span>Execution Ledger</span>
+                <span>Orders & Positions</span>
             </button>
         </nav>
 
@@ -77,31 +77,7 @@
             </button>
         </nav>
 
-        <!-- Bottom Verify Device / Operator Guard Card -->
-        <div class="apex-verify-card">
-            <h3 class="apex-verify-title">Verify this device</h3>
-            <p class="apex-verify-desc">Open the Elara Telegram / Authenticator app and scan the QR code below to verify this session.</p>
-            <div class="apex-qr-box" aria-hidden="true">
-                <svg class="apex-qr-svg" viewBox="0 0 64 64" fill="#0d0f17">
-                    <rect x="4" y="4" width="18" height="18" rx="2" fill="none" stroke="#0d0f17" stroke-width="4"/>
-                    <rect x="10" y="10" width="6" height="6"/>
-                    <rect x="42" y="4" width="18" height="18" rx="2" fill="none" stroke="#0d0f17" stroke-width="4"/>
-                    <rect x="48" y="10" width="6" height="6"/>
-                    <rect x="4" y="42" width="18" height="18" rx="2" fill="none" stroke="#0d0f17" stroke-width="4"/>
-                    <rect x="10" y="48" width="6" height="6"/>
-                    <rect x="28" y="6" width="6" height="6"/>
-                    <rect x="28" y="18" width="6" height="12"/>
-                    <rect x="6" y="28" width="12" height="6"/>
-                    <rect x="24" y="34" width="12" height="6"/>
-                    <rect x="40" y="28" width="8" height="8"/>
-                    <rect x="52" y="30" width="8" height="6"/>
-                    <rect x="30" y="46" width="8" height="14"/>
-                    <rect x="44" y="44" width="16" height="6"/>
-                    <rect x="44" y="54" width="8" height="6"/>
-                </svg>
-            </div>
-            <button type="button" class="apex-verify-btn" id="open-account">Verify another way</button>
-        </div>
+        <button type="button" class="apex-verify-btn" id="open-account">Open account</button>
     </aside>
 
     <!-- ==================== RIGHT MAIN AREA ==================== -->
@@ -110,8 +86,9 @@
         <header class="apex-topbar">
             <div style="display:flex; align-items:center; gap:14px;">
                 <h1 class="apex-page-title">Dashboard</h1>
+                <span class="badge" id="apex-mode">MODE —</span>
                 <span class="badge market-stream-badge market-stream-boot" id="market-stream-status" title="Market stream status">MARKET INIT</span>
-                <span class="badge" id="role-badge">OPERATOR</span>
+                <span class="badge" id="role-badge">—</span>
             </div>
 
             <div class="apex-topbar-right">
@@ -121,267 +98,155 @@
                 </div>
                 <button type="button" class="apex-bell-btn" id="alert-refresh-top-btn" title="Market Alerts" onclick="document.getElementById('alert-refresh-btn')?.click()">🔔</button>
                 <div class="apex-user-pill">
-                    <span class="apex-user-name" id="apex-user-name">Kenzo Julian</span>
-                    <span class="apex-user-avatar">KJ</span>
+                    <span class="apex-user-name" id="apex-user-name">—</span>
+                    <span class="apex-user-avatar" id="apex-avatar">—</span>
                 </div>
                 <button class="apex-pill-btn" id="logout-btn" type="button" title="Sign out">Logout</button>
             </div>
         </header>
 
-        <!-- Sub-Header Range & Filter Bar -->
         <div class="apex-subbar">
-            <div class="apex-range-tabs" role="tablist">
-                <button type="button" class="apex-range-tab" data-apex-range="12m">12 months</button>
-                <button type="button" class="apex-range-tab" data-apex-range="30d">30 days</button>
-                <button type="button" class="apex-range-tab" data-apex-range="7d">7 days</button>
-                <button type="button" class="apex-range-tab is-active" data-apex-range="24h">24 hours</button>
+            <div class="apex-range-tabs" role="group" aria-label="Chart window in candles">
+                <button type="button" class="apex-range-tab" data-bars="24" aria-pressed="false">24 bars</button>
+                <button type="button" class="apex-range-tab is-active" data-bars="60" aria-pressed="true">60 bars</button>
+                <button type="button" class="apex-range-tab" data-bars="120" aria-pressed="false">120 bars</button>
+                <button type="button" class="apex-range-tab" data-bars="240" aria-pressed="false">240 bars</button>
             </div>
             <div class="apex-subbar-actions">
-                <button type="button" class="apex-pill-btn" onclick="document.getElementById('activity-preset-today')?.click()">📅 Select dates</button>
-                <button type="button" class="apex-pill-btn" onclick="document.getElementById('apex-legacy-workspace')?.scrollIntoView({behavior:'smooth'})">☰ Filters</button>
+                <span id="apex-freshness" role="status">Loading trading data…</span>
+                <button type="button" id="apex-refresh" class="apex-pill-btn">Refresh</button>
             </div>
         </div>
-
-        <!-- Main Bento Dashboard Content -->
         <div class="apex-content">
-            <!-- Row 1: Top 3 KPI Cards -->
-            <section class="apex-kpi-row" aria-label="Key Performance Metrics">
+            <section class="apex-kpi-row" aria-label="Current account">
                 <article class="apex-card">
-                    <div class="apex-kpi-label">
-                        <span>Today's net edge</span>
-                    </div>
+                    <div class="apex-kpi-label">Net P&amp;L since inception</div>
                     <div class="apex-kpi-body">
-                        <div class="apex-kpi-value" id="apex-kpi-pnl">$1,280</div>
-                        <span class="apex-delta-badge apex-delta-up">↗ 10%</span>
+                        <strong class="apex-kpi-value" id="apex-kpi-pnl">—</strong>
+                        <span class="apex-delta-badge" id="apex-return">—</span>
                     </div>
                 </article>
-
                 <article class="apex-card">
-                    <div class="apex-kpi-label">
-                        <span>Today's orders & signals</span>
-                    </div>
+                    <div class="apex-kpi-label">Pending orders</div>
                     <div class="apex-kpi-body">
-                        <div class="apex-kpi-value" id="apex-kpi-orders">140</div>
-                        <span class="apex-delta-badge apex-delta-up">↗ 12%</span>
+                        <strong class="apex-kpi-value" id="apex-kpi-orders">—</strong>
+                        <span class="apex-td-muted" id="apex-orders-total">—</span>
                     </div>
                 </article>
-
                 <article class="apex-card">
-                    <div class="apex-kpi-label">
-                        <span>Win rate / avg. edge</span>
-                        <span style="color:var(--apex-text-muted); cursor:pointer;">⋮</span>
-                    </div>
+                    <div class="apex-kpi-label">Current drawdown</div>
                     <div class="apex-kpi-body">
-                        <div class="apex-kpi-value" id="apex-kpi-winrate">$91.42</div>
-                        <span class="apex-delta-badge apex-delta-down">↘ 2%</span>
+                        <strong class="apex-kpi-value" id="apex-drawdown">—</strong>
+                        <span class="apex-td-muted" id="apex-exposure">—</span>
                     </div>
                 </article>
             </section>
 
-            <!-- Row 2: Middle 3-Column Bento Grid -->
-            <section class="apex-bento-middle">
-                <!-- Left Tall Card: Total Portfolio Equity -->
+            <section class="apex-bento-middle" aria-label="Portfolio, strategy and market">
                 <article class="apex-card apex-revenue-card">
-                    <div class="apex-rev-top">
-                        <div>
-                            <p class="apex-rev-title">Total Portfolio Equity</p>
-                            <h2 class="apex-rev-big" id="apex-total-equity">$ 67K</h2>
-                            <div class="apex-rev-period">
-                                <strong>Monthly</strong> <span>Yearly</span>
-                            </div>
-                        </div>
-                        <button type="button" class="apex-circle-icon-btn" title="Configure Risk Allocation"> slider</button>
+                    <div>
+                        <p class="apex-rev-title" id="apex-quote">Portfolio equity</p>
+                        <h2 class="apex-rev-big" id="apex-total-equity">—</h2>
                     </div>
-
-                    <div class="apex-progress-wrap">
-                        <div class="apex-progress-meta">
-                            <span>📈</span>
-                            <span>Capital deployed till current session</span>
-                        </div>
-                        <div class="apex-progress-track">
-                            <div class="apex-progress-fill"></div>
-                        </div>
-                        <div class="apex-progress-sub">Best strategy performance of the month</div>
+                    <div class="apex-range-tabs" role="group" aria-label="Portfolio history">
+                        <button class="apex-range-tab is-active" type="button" data-series="equity" aria-pressed="true">Equity</button>
+                        <button class="apex-range-tab" type="button" data-series="net_pnl" aria-pressed="false">Net P&amp;L</button>
                     </div>
-
+                    <div class="apex-history" id="apex-portfolio-chart"></div>
                     <div class="apex-mini-stats-row">
-                        <div>
-                            <div class="apex-mini-stat-label">Crypto</div>
-                            <div class="apex-mini-stat-val">9K</div>
-                        </div>
-                        <div>
-                            <div class="apex-mini-stat-label">Core Equity</div>
-                            <div class="apex-mini-stat-val">40K</div>
-                        </div>
-                        <div>
-                            <div class="apex-mini-stat-label">Alpha Edge</div>
-                            <div class="apex-mini-stat-val">08K</div>
-                        </div>
-                        <div>
-                            <div class="apex-mini-stat-label">Cash Buffer</div>
-                            <div class="apex-mini-stat-val">10K</div>
-                        </div>
-                    </div>
-
-                    <div class="apex-dual-btns">
-                        <button type="button" class="apex-action-btn" id="apex-download-btn">Download</button>
-                        <button type="button" class="apex-action-btn" id="apex-track-sales-btn">Track market</button>
+                        <div><div class="apex-mini-stat-label">Realized P&amp;L</div><div class="apex-mini-stat-val" id="apex-realized">—</div></div>
+                        <div><div class="apex-mini-stat-label">Unrealized P&amp;L</div><div class="apex-mini-stat-val" id="apex-unrealized">—</div></div>
+                        <div><div class="apex-mini-stat-label">Available cash</div><div class="apex-mini-stat-val" id="apex-cash">—</div></div>
+                        <div><div class="apex-mini-stat-label">Fees paid</div><div class="apex-mini-stat-val" id="apex-fees">—</div></div>
                     </div>
                 </article>
-
-                <!-- Center Stack: AI Confidence Rating + Operator Readiness Insight -->
                 <div class="apex-bento-center-stack">
-                    <!-- Center Top Card: AI Confidence / Regime Rating -->
-                    <article class="apex-card apex-rating-card">
-                        <div class="apex-card-head-row">
-                            <h3 class="apex-card-title">AI Decision Confidence</h3>
-                        </div>
-                        <div class="apex-rating-grid">
-                            <div>
-                                <div class="apex-rating-kicker">BAYESIAN POSTERIOR</div>
-                                <div class="apex-rating-score">
-                                    <span class="apex-star">★</span>
-                                    <span>4.6/5</span>
-                                    <span class="apex-rating-overall">(Overall 4.5)</span>
-                                </div>
-                            </div>
-                            <svg class="apex-spline-svg" viewBox="0 0 140 64" fill="none">
-                                <defs>
-                                    <linearGradient id="apexSplineGlow" x1="0" y1="0" x2="0" y2="1">
-                                        <stop offset="0%" stop-color="#9bb3ff" stop-opacity="0.45"/>
-                                        <stop offset="100%" stop-color="#9bb3ff" stop-opacity="0"/>
-                                    </linearGradient>
-                                </defs>
-                                <path d="M4 46 C 18 28, 28 52, 44 44 C 58 38, 66 54, 80 48 C 92 42, 98 10, 106 10 C 114 10, 120 46, 136 36 L 136 62 L 4 62 Z" fill="url(#apexSplineGlow)"/>
-                                <path d="M4 46 C 18 28, 28 52, 44 44 C 58 38, 66 54, 80 48 C 92 42, 98 10, 106 10 C 114 10, 120 46, 136 36" stroke="#b8c9ff" stroke-width="2" stroke-linecap="round"/>
-                                <circle cx="106" cy="10" r="4" fill="#ffffff"/>
-                            </svg>
-                        </div>
-                        <div class="apex-info-banner">
-                            <span>Governed execution active (Green Mode).</span>
-                            <span>ⓘ</span>
-                        </div>
-                    </article>
-
-                    <!-- Center Bottom Card: Operator & Risk Readiness Score -->
                     <article class="apex-card apex-insight-card">
                         <div class="apex-card-head-row">
-                            <h3 class="apex-card-title">Operator & Risk Insight</h3>
+                            <h3 class="apex-card-title">Latest decision</h3>
+                            <button type="button" class="apex-small-btn" id="apex-latest" disabled>Report</button>
+                        </div>
+                        <strong class="apex-imp-price" id="apex-signal">—</strong>
+                        <div class="apex-td-muted" id="apex-strategy">—</div>
+                        <div class="apex-info-banner" id="apex-outcome">—</div>
+                    </article>
+                    <article class="apex-card apex-insight-card">
+                        <div class="apex-card-head-row">
+                            <h3 class="apex-card-title">Engine health</h3>
                             <button type="button" class="apex-small-btn" id="apex-insight-details-btn">Details</button>
                         </div>
-                        <div class="apex-credit-row">
-                            <div>
-                                <div class="apex-credit-headline">Your <strong>readiness score</strong> is <strong>710</strong></div>
-                                <div class="apex-credit-sub">This governance &amp; life score is considered to be Excellent.</div>
-                            </div>
-                            <span class="apex-emoji-badge" aria-hidden="true">😎</span>
-                        </div>
-                        <div class="apex-seg-bars" id="apex-credit-bars" aria-label="Readiness score bar"></div>
+                        <dl class="apex-health">
+                            <dt>Trader</dt><dd id="apex-trader">—</dd>
+                            <dt>Exchange</dt><dd id="apex-exchange">—</dd>
+                            <dt>Market feed</dt><dd id="apex-feed">—</dd>
+                            <dt>Entry block</dt><dd id="apex-blocked">—</dd>
+                            <dt>Audit integrity</dt><dd id="apex-integrity">—</dd>
+                        </dl>
                     </article>
                 </div>
-
-                <!-- Right Tall Card: Market & Impressions Overview -->
                 <article class="apex-card apex-impressions-card">
                     <div class="apex-card-head-row">
-                        <h3 class="apex-card-title">Market pulse overview</h3>
-                        <button type="button" class="apex-small-btn" id="apex-impressions-see-all">See All</button>
+                        <h3 class="apex-card-title">Market candles</h3>
+                        <button type="button" class="apex-small-btn" id="apex-impressions-see-all">Watchlist</button>
                     </div>
-
-                    <div class="apex-imp-AssetRow">
-                        <span class="apex-imp-icon">◎</span>
-                        <div>
-                            <div class="apex-imp-kicker" id="apex-market-headline-symbol">BTC/USDT • QUANT ENGINE</div>
-                            <div class="apex-imp-price" id="apex-market-headline-price">$440,364.20</div>
-                        </div>
+                    <div>
+                        <div class="apex-imp-kicker" id="apex-market-headline-symbol">—</div>
+                        <div class="apex-imp-price" id="apex-market-headline-price">—</div>
                     </div>
-
-                    <div class="apex-window-tabs" role="tablist">
-                        <button type="button" class="apex-window-tab is-active" data-apex-window="5D">5D</button>
-                        <button type="button" class="apex-window-tab" data-apex-window="2W">2W</button>
-                        <button type="button" class="apex-window-tab" data-apex-window="1M">1M</button>
-                        <button type="button" class="apex-window-tab" data-apex-window="6M">6M</button>
-                        <button type="button" class="apex-window-tab" data-apex-window="1Y">1Y</button>
-                    </div>
-
-                    <div class="apex-chart-area">
-                        <div class="apex-y-axis">
-                            <span>12.5k</span>
-                            <span>10k</span>
-                            <span>7.5k</span>
-                            <span>5</span>
-                            <span>2.5K</span>
-                            <span>0</span>
-                        </div>
-                        <div class="apex-candle-bars" id="apex-impressions-bars"></div>
-                    </div>
-
-                    <div class="apex-imp-foot">ⓘ Discover the order-flow &amp; volatility momentum of your watchlists.</div>
+                    <div class="apex-history" id="apex-market-chart"></div>
+                    <div id="apex-bar-detail" class="apex-td-muted">—</div>
                 </article>
             </section>
 
-            <!-- Row 3: Bottom Full-Width Table Card (Employees / Decision & Execution Ledger) -->
-            <section class="apex-card apex-table-card" id="apex-ledger-card">
-                <div class="apex-table-header">
-                    <h3 class="apex-card-title" style="font-size:15px;">Decision &amp; Execution Ledger</h3>
-                    <div class="apex-table-search">
-                        <span class="apex-search-icon">⌕</span>
-                        <input id="apex-table-search" placeholder="Search symbol, strategy, status...">
-                        <span class="apex-kbd">⌘K</span>
-                    </div>
-                </div>
-
+            <section class="apex-card apex-table-card" id="apex-inventory">
+                <h3 class="apex-card-title">Open positions</h3>
                 <div class="table-wrap">
-                    <table class="apex-ledger-table">
-                        <thead>
-                            <tr>
-                                <th style="width:36px;"><input type="checkbox" aria-label="Select all"></th>
-                                <th>Asset / Strategy ⇅</th>
-                                <th>Decision Trace ⇅</th>
-                                <th>Timestamp ⇅</th>
-                                <th>Status ⇅</th>
-                                <th>Notional / Confidence ⇅</th>
-                                <th style="width:60px;"></th>
-                            </tr>
-                        </thead>
-                        <tbody id="apex-decision-tbody">
-                            <tr>
-                                <td><input type="checkbox" aria-label="Select row 1"></td>
-                                <td>
-                                    <div class="apex-user-cell">
-                                        <span class="apex-avatar apex-avatar-1">BT</span>
-                                        <div>
-                                            <div class="apex-user-title">BTC/USDT (Trend Following)</div>
-                                            <div class="apex-user-sub">@btcusdt_perp</div>
-                                        </div>
-                                    </div>
-                                </td>
-                                <td class="apex-td-muted">ema_stack_bullish • risk_gate_passed</td>
-                                <td class="apex-td-muted">Nov 10, 2026</td>
-                                <td><span class="apex-status-pill apex-status-paid">• Approved</span></td>
-                                <td class="apex-td-amount">$100.14</td>
-                                <td><button type="button" class="apex-icon-btn" title="Inspect">✎</button></td>
-                            </tr>
-                            <tr>
-                                <td><input type="checkbox" aria-label="Select row 2"></td>
-                                <td>
-                                    <div class="apex-user-cell">
-                                        <span class="apex-avatar apex-avatar-2">BB</span>
-                                        <div>
-                                            <div class="apex-user-title">BBCA.JK (IDX Quant Screener)</div>
-                                            <div class="apex-user-sub">@bbca_idx</div>
-                                        </div>
-                                    </div>
-                                </td>
-                                <td class="apex-td-muted">vcp_breakout • kelly_optimal</td>
-                                <td class="apex-td-muted">Nov 10, 2026</td>
-                                <td><span class="apex-status-pill apex-status-paid">• Approved</span></td>
-                                <td class="apex-td-amount">$96.32</td>
-                                <td><button type="button" class="apex-icon-btn" title="Inspect">✎</button></td>
-                            </tr>
-                        </tbody>
+                    <table class="apex-ledger-table" aria-label="Open positions">
+                        <thead><tr><th>Symbol</th><th>Amount</th><th>Avg. entry</th><th>Mark</th><th>Unrealized P&amp;L</th></tr></thead>
+                        <tbody id="apex-positions"></tbody>
+                    </table>
+                </div>
+                <h3 class="apex-card-title">Pending orders</h3>
+                <div class="table-wrap">
+                    <table class="apex-ledger-table" aria-label="Pending orders">
+                        <thead><tr><th>Symbol</th><th>Side</th><th>Limit</th><th>Amount</th><th>Remaining</th><th>Status</th><th>Execution ID</th></tr></thead>
+                        <tbody id="apex-orders"></tbody>
+                    </table>
+                </div>
+                <h3 class="apex-card-title">Strategy performance</h3>
+                <div class="table-wrap">
+                    <table class="apex-ledger-table" aria-label="Strategy performance">
+                        <thead><tr><th>Strategy</th><th>Decisions</th><th>Fills</th><th>Realized P&amp;L</th><th>Fees</th></tr></thead>
+                        <tbody id="apex-strategies"></tbody>
                     </table>
                 </div>
             </section>
+
+            <section class="apex-card apex-table-card" id="apex-ledger-card">
+                <div class="apex-table-header">
+                    <h3 class="apex-card-title">Decision &amp; execution ledger</h3>
+                    <div class="apex-table-search">
+                        <span class="apex-search-icon">⌕</span>
+                        <input id="apex-table-search" type="search" aria-label="Search decisions" placeholder="Symbol, strategy, status or ID">
+                    </div>
+                </div>
+                <div class="table-wrap">
+                    <table class="apex-ledger-table" aria-label="Recent decisions">
+                        <thead><tr><th>Asset / strategy</th><th>Decision</th><th>Confidence</th><th>Reason</th><th>Timestamp</th><th>Trace / execution ID</th><th>Report</th></tr></thead>
+                        <tbody id="apex-decision-tbody"></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <dialog class="apex-card" id="apex-replay" aria-labelledby="apex-replay-title">
+                <form method="dialog" class="apex-card-head-row">
+                    <h3 id="apex-replay-title" class="apex-card-title">Decision report</h3>
+                    <button class="apex-small-btn" type="submit">Close</button>
+                </form>
+                <p id="apex-replay-summary" role="status"></p>
+                <div class="apex-td-muted" id="apex-replay-evidence"></div>
+                <details><summary>Audit record</summary><pre id="apex-replay-json"></pre></details>
+            </dialog>
 
             <!-- ==================== DEEP OPERATIONAL & ADMIN WORKSPACES ==================== -->
             <div class="apex-ops-divider" id="apex-legacy-workspace">
@@ -414,7 +279,7 @@
 
                 <div id="user-workspace" class="workspace active-workspace bento-grid">
                     <section class="panel bento-card bento-user-main">
-                        <h2 class="section-title">Ringkasan User</h2>
+                        <h2 class="section-title">Recorded trades · database</h2>
                         <div class="grid">
                             <div class="stat">
                                 <h3>Equity</h3>
@@ -553,15 +418,15 @@
                                 <div class="val" id="admin-users-super">-</div>
                             </div>
                             <div class="stat">
-                                <h3>Portfolio Equity</h3>
+                                <h3>Database Equity</h3>
                                 <div class="val" id="admin-stat-equity">-</div>
                             </div>
                             <div class="stat">
-                                <h3>Win Rate</h3>
+                                <h3>Database Win Rate</h3>
                                 <div class="val" id="admin-stat-winrate">-</div>
                             </div>
                             <div class="stat">
-                                <h3>Trade Count</h3>
+                                <h3>Database Trade Count</h3>
                                 <div class="val" id="admin-stat-trades">-</div>
                             </div>
                         </div>
@@ -952,7 +817,7 @@
 
 <script>window.__ELARA_DEFAULT_VIEW__ = {{ default_view | tojson }};</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.min.js"></script>
-<script src="{{ url_for('static', filename='js/elara-portal.js') }}"></script>
 <script src="{{ url_for('static', filename='js/elara-apex-dashboard.js') }}"></script>
+<script src="{{ url_for('static', filename='js/elara-portal.js') }}"></script>
 </body>
 </html>

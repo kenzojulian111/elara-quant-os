@@ -1,39 +1,66 @@
-export interface ElaraUserProfile {
-  email?: string;
-  username?: string;
-  name?: string;
-  role?: string;
-}
-
-export interface ElaraDecisionRow {
-  ts?: string;
-  timestamp?: string;
+interface ElaraDecisionRow {
+  entry_time: string;
   symbol: string;
   direction: string;
   status: string;
-  reason?: string;
-  confidence?: number;
-  strategy_id?: string;
-  size_pct?: number;
+  entry_reason: string;
+  trace_id: string;
+  execution_id: string;
+  mode: string;
+  strategy_id: string;
+  confidence: number | null;
 }
 
-export interface ElaraMarketQuote {
-  symbol: string;
-  price: number;
-  change_pct: number;
-  updated_at?: string;
-  series?: number[];
+interface PaperBar {
+  timestamp: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+  equity: number;
+  net_pnl: number;
 }
 
-export interface ApexKpiSummary {
-  todayPnlFormatted: string;
-  todayPnlDeltaPct: string;
-  todayOrdersCount: number;
-  todayOrdersDeltaPct: string;
-  avgEdgeFormatted: string;
-  avgEdgeDeltaPct: string;
-  totalEquityFormatted: string;
-  confidenceScore: number;
-  readinessScore: number;
-  marketRegimeLabel: string;
+interface TradingSnapshot {
+  mode: "paper" | "live" | "unknown";
+  symbol: string | null;
+  as_of: string | null;
+  health: { trader: string; exchange: string; feed: string | null; blocked: boolean | null; stale: boolean };
+  account: null | {
+    equity: number;
+    cash: number;
+    available_cash: number;
+    realized_pnl: number;
+    unrealized_pnl: number;
+    net_pnl: number;
+    fees: number;
+    drawdown_pct: number;
+    exposure_pct: number | null;
+    order_count: number;
+    initial_cash: number;
+  };
+  positions: Array<{
+    symbol: string; amount: number; avg_price: number; mark_price: number; unrealized_pnl: number;
+  }>;
+  pending_orders: Array<{
+    execution_id: string; symbol: string; side: string; price: number; amount: number;
+    remaining: number; status: string;
+  }>;
+  history: PaperBar[];
+  strategies: Array<{
+    strategy_id: string; decisions: number; fills: number; realized_pnl: number; fees: number;
+  }>;
+  decisions: ElaraDecisionRow[];
+  integrity_ok: boolean | null;
 }
+
+interface ElaraDecisionReplay {
+  trace_id: string;
+  integrity_ok: boolean;
+  report: { summary: string; reasons: string[]; outcome: string; regime: string };
+}
+
+type PortalFetch = <T>(url: string, options: RequestInit) => Promise<{
+  ok: boolean; status: number; data: T;
+} | null>;
