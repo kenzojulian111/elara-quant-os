@@ -106,6 +106,22 @@ class PaperDecisionReportTests(unittest.TestCase):
         self.assertIn("capital preservation", report["summary"])
         self.assertIsNone(report["execution_status"])
 
+    def test_supporting_signal_is_not_the_reason_for_a_loss_streak_veto(self):
+        self.decide.return_value = replace(self.signal, reasons=("rsi_below_overbought",))
+        for _ in range(3):
+            self.pipeline.temporal.record_trade_outcome(self.pipeline.strategy_id, pnl_pct=-0.01)
+        replay = self.process()
+        report = build_decision_report(replay)
+        self.assertEqual("blocked", report["outcome"])
+        self.assertIn("rsi_below_overbought", report["reasons"])
+        self.assertNotIn("rsi_below_overbought", report["constraints"])
+        self.assertIn("3 consecutive losses", report["summary"])
+        # Older ledgers also included technical comparisons as constraints.
+        reasoning = dict(replay.decision["reasoned_decision"])
+        reasoning["constraints"] = ["rsi_below_overbought", *report["constraints"]]
+        legacy = replace(replay, decision=dict(replay.decision, reasoned_decision=reasoning))
+        self.assertEqual(report["summary"], build_decision_report(legacy)["summary"])
+
     def test_broker_refusal_is_separate_from_engine_approval(self):
         self.decide.return_value = StrategyDecision("enter_short", 0.9, 105, 95, ("ema_fast_below_slow",))
         report = build_decision_report(self.process())

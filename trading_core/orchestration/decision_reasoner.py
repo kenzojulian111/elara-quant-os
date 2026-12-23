@@ -409,7 +409,10 @@ class DecisionReasoner:
             "disabled",
             "mismatch",
             "invalid",
-            "below",
+            "confidence_below_min_entry",
+            "system_health_below_",
+            "position_already_open",
+            "candidate_build_failed",
         )
         items = list(envelope.reasons or ())
         if governance is not None:

@@ -102,9 +102,21 @@ def _explain(reason):
         "position_already_open": "The account already held a position.",
     }
     key, _, value = reason.partition("=")
+    if key == "temporal_loss_streak_block" and value.isdecimal():
+        return f"The strategy paused entries after {value} consecutive losses."
     if key in ("liquidity_blocked", "volatility_blocked") and value:
         return f"The governor flagged {value} {key.split('_')[0]}."
     return messages.get(reason, f"The engine recorded “{reason.replace('_', ' ')}”.")
+
+
+def _blocking_reason(report, fallback):
+    # Older audits can list supporting indicators as constraints. Prefer
+    # evidence from the component that actually vetoed the entry.
+    veto_reasons = {
+        reason for factor in report["factors"] if factor["verdict"] == "block" for reason in factor["reasons"]
+    }
+    constraints = report["constraints"]
+    return next((reason for reason in constraints if reason in veto_reasons), next(iter(constraints), fallback))
 
 
 def _summary(report, decision, execution):
@@ -131,10 +143,10 @@ def _summary(report, decision, execution):
             reason = None
     elif governance["approved"] is False:
         sentence = f"Governance blocked the {subject} {action}."
-        reason = next(iter(report["constraints"]), governance["reason"])
+        reason = _blocking_reason(report, governance["reason"])
     else:
         sentence = f"The engine blocked the {subject} {action}."
-        reason = next(iter(report["constraints"]), _text(decision.get("status")))
+        reason = _blocking_reason(report, _text(decision.get("status")))
     if reason:
         sentence += " " + _explain(reason)
 
