@@ -33,7 +33,7 @@ class PortfolioManager:
         out: list[Decimal] = []
         for row in rows:
             try:
-                out.append(Decimal(str((row or {}).get("final_pnl", 0) or 0)))
+                out.append(Decimal(str((row or {}).get("final_pnl", (row or {}).get("pnl", 0)) or 0)))
             except Exception:
                 continue
         return out
@@ -308,20 +308,20 @@ class PortfolioManager:
                         "event_type": "close_part",
                         "pnl": pnl,
                         "timestamp": timestamp,
-                        "reason": str(reason or ""),
+                        "message": str(reason or "")[:255],
+                        "size_closed": size_dec,
+                        "close_price": price_dec,
                     }
                 )
             except Exception as e:
                 self.log.debug(f"log_trade_update failed: {e}")
+        pos["pnl"] = self._to_decimal(pos.get("pnl")) + pnl
+        if hasattr(self.db_manager, "update_trade"):
+            updates = {"current_size": pos["current_size"], "pnl": pos["pnl"]}
+            if pos["current_size"] <= 0:
+                updates.update(status="CLOSED", exit_time=timestamp)
+            self.db_manager.update_trade(trade_id, updates)
         if pos["current_size"] <= 0:
-            if hasattr(self.db_manager, "update_trade"):
-                try:
-                    self.db_manager.update_trade(
-                        trade_id,
-                        {"status": "CLOSED", "pnl": pnl, "exit_time": timestamp},
-                    )
-                except Exception as e:
-                    self.log.debug(f"update_trade failed: {e}")
             try:
                 self.open_positions.remove(pos)
             except ValueError:

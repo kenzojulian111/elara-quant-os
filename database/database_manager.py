@@ -2031,10 +2031,10 @@ class DatabaseManager:
                 db.session.rollback()
                 return False
 
-    def log_equity(self, timestamp, equity_value):
+    def log_equity(self, timestamp, equity_value, cash=None):
         with self._ctx():
             try:
-                entry = EquityLog(timestamp=timestamp, equity=equity_value)
+                entry = EquityLog(timestamp=timestamp, equity=equity_value, cash=cash)
                 db.session.add(entry)
                 self._commit_with_retry()
             except Exception as e:

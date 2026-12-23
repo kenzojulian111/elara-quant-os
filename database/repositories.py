@@ -212,98 +212,67 @@ class TradingMetricsRepository(_BaseRepository):
             try:
                 break_even_eps = abs(Decimal(str(getattr(Config, "TRADING_BREAKEVEN_EPSILON", "1e-9"))))
                 metrics_lookback_days = max(0, int(getattr(Config, "TRADING_METRICS_LOOKBACK_DAYS", 0) or 0))
+                # Order submissions and syncs carry no realized result. Aggregate partial
+                # closes per trade, including a genuine zero P&L in the denominator.
                 trade_update_q = db.session.query(
                     TradeUpdate.trade_id.label("trade_id"),
-                    db.func.coalesce(
-                        db.func.sum(db.func.coalesce(TradeUpdate.pnl, Decimal("0"))),
-                        Decimal("0"),
-                    ).label("trade_pnl"),
-                )
+                    db.func.sum(TradeUpdate.pnl).label("trade_pnl"),
+                ).filter(TradeUpdate.pnl.isnot(None))
                 if metrics_lookback_days > 0:
                     cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=metrics_lookback_days)
                     trade_update_q = trade_update_q.filter(TradeUpdate.timestamp >= cutoff)
                 trade_pnl_subq = trade_update_q.group_by(TradeUpdate.trade_id).subquery()
 
+                open_positions = (
+                    db.session.query(db.func.count(Trade.id))
+                    .filter(
+                        Trade.status == TradeStatus.OPEN.value,
+                        db.func.coalesce(Trade.current_size, Trade.initial_size) > 0,
+                    )
+                    .scalar_subquery()
+                )
+                pnl = trade_pnl_subq.c.trade_pnl
                 stats = db.session.query(
-                    db.func.count(trade_pnl_subq.c.trade_id),
-                    db.func.coalesce(db.func.sum(trade_pnl_subq.c.trade_pnl), Decimal("0")),
-                    db.func.coalesce(
-                        db.func.sum(case((trade_pnl_subq.c.trade_pnl > break_even_eps, 1), else_=0)),
-                        0,
-                    ),
-                    db.func.coalesce(
-                        db.func.sum(case((db.func.abs(trade_pnl_subq.c.trade_pnl) <= break_even_eps, 1), else_=0)),
-                        0,
-                    ),
+                    db.func.count(trade_pnl_subq.c.trade_id).label("trade_count"),
+                    db.func.sum(pnl).label("total"),
+                    db.func.count(case((pnl > break_even_eps, 1))).label("wins"),
+                    db.func.count(case((db.func.abs(pnl) <= break_even_eps, 1))).label("break_even"),
+                    open_positions.label("open_positions"),
                 ).one()
 
-                trade_count = int(stats[0] or 0)
-                total = self._to_decimal(stats[1], Decimal("0"))
-                wins = int(stats[2] or 0)
-                break_even = int(stats[3] or 0)
-                losses = max(0, trade_count - wins - break_even)
-                win_rate = ((wins + break_even) / trade_count) if trade_count else 0.0
-
-                equity_limit = max(
-                    0,
-                    int(getattr(Config, "TRADING_METRICS_EQUITY_HISTORY_LIMIT", 50) or 50),
+                # Retain the latest balance even when the chart is disabled. Equal
+                # timestamps are common in replay, so insertion ID breaks ties.
+                limit = max(0, int(getattr(Config, "TRADING_METRICS_EQUITY_HISTORY_LIMIT", 50)))
+                rows = (
+                    db.session.query(EquityLog.timestamp, EquityLog.equity, EquityLog.cash)
+                    .order_by(EquityLog.timestamp.desc(), EquityLog.id.desc())
+                    .limit(max(1, limit))
+                    .all()
                 )
+                equity = self._to_decimal(rows[0].equity) if rows else Decimal("0")
+                cash = self._to_decimal(rows[0].cash) if rows else Decimal("0")
                 equity_history = []
-                if equity_limit > 0:
-                    rows = (
-                        db.session.query(EquityLog.timestamp, EquityLog.equity)
-                        .order_by(EquityLog.timestamp.desc())
-                        .limit(equity_limit)
-                        .all()
-                    )
-                    rows = list(reversed(rows))
-                    for ts, eq in rows:
-                        ts_iso = ts.isoformat() if hasattr(ts, "isoformat") else str(ts or "")
-                        equity_history.append({"ts": ts_iso, "equity": float(eq or 0)})
-
-                raw_equity_latest = equity_history[-1]["equity"] if equity_history else None
-                if raw_equity_latest is None:
-                    try:
-                        from skills.advanced.trading.config import TradingConfig
-
-                        equity_latest = self._to_decimal(TradingConfig.INITIAL_CAPITAL, Decimal("0"))
-                    except Exception as e:
-                        log.warning(f"Failed reading TradingConfig.INITIAL_CAPITAL: {e}")
-                        equity_latest = Decimal("0")
-                else:
-                    equity_latest = self._to_decimal(raw_equity_latest, Decimal("0"))
-
-                size_expr = db.func.coalesce(Trade.current_size, Trade.initial_size, Decimal("0"))
-                open_cost = (
-                    db.session.query(
-                        db.func.coalesce(
-                            db.func.sum(db.func.coalesce(Trade.entry_price, Decimal("0")) * size_expr),
-                            Decimal("0"),
-                        )
-                    )
-                    .filter(Trade.status == TradeStatus.OPEN.value)
-                    .scalar()
-                )
-                open_cost_dec = self._to_decimal(open_cost, Decimal("0"))
-                cash_estimate = equity_latest - open_cost_dec
-
                 pnl_history = []
-                if equity_history:
-                    base = self._to_decimal(equity_history[0]["equity"], Decimal("0"))
-                    pnl_history = [
-                        self._to_decimal(e["equity"], Decimal("0")) - base
-                        for e in equity_history
-                    ]
+                if rows and limit:
+                    base = rows[-1].equity
+                    for row in reversed(rows):
+                        equity_history.append({"ts": row.timestamp.isoformat(), "equity": float(row.equity)})
+                        pnl_history.append(row.equity - base)
 
                 return {
-                    "total_net_pnl": total,
-                    "win_rate": win_rate,
-                    "trade_count": trade_count,
-                    "wins": wins,
-                    "break_even": break_even,
-                    "losses": losses,
-                    "equity": equity_latest,
-                    "cash": cash_estimate,
+                    "total_net_pnl": self._to_decimal(stats.total),
+                    "win_rate": stats.wins / stats.trade_count if stats.trade_count else 0.0,
+                    "trade_count": stats.trade_count,
+                    "wins": stats.wins,
+                    "break_even": stats.break_even,
+                    "losses": stats.trade_count - stats.wins - stats.break_even,
+                    "open_positions": stats.open_positions,
+                    "equity": equity,
+                    "equity_available": bool(rows),
+                    "cash": cash,
+                    # Legacy EquityLog writers defaulted omitted cash to zero. A
+                    # confirmed zero cannot be distinguished from this sentinel.
+                    "cash_available": bool(cash),
                     "equity_history": equity_history,
                     "pnl_history": pnl_history,
                 }
@@ -320,8 +289,11 @@ class TradingMetricsRepository(_BaseRepository):
             "wins": 0,
             "break_even": 0,
             "losses": 0,
+            "open_positions": 0,
             "equity": Decimal("0"),
+            "equity_available": False,
             "cash": Decimal("0"),
+            "cash_available": False,
             "equity_history": [],
             "pnl_history": [],
         }
