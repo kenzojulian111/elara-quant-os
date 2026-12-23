@@ -86,6 +86,7 @@ class ShadowTradingPipeline:
         operator_reason: str = "",
         system_health_score: float = 100.0,
         dependency_states: Dict[str, str] | None = None,
+        exposure_pct: float | None = None,
     ) -> List[ExecutionReceipt]:
         context = ActionContext.create(self.config.source)
         self.ledger.append(
@@ -99,6 +100,10 @@ class ShadowTradingPipeline:
                 "low": state.low,
                 "close": state.close,
                 "volume": state.volume,
+                "trend": state.trend,
+                "volatility": state.volatility,
+                "liquidity": state.liquidity,
+                "exposure_pct": exposure_pct,
             },
             correlation_id=context.action_id,
             source=self.config.source,

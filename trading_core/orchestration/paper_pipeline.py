@@ -114,7 +114,19 @@ class PaperTradingPipeline(ShadowTradingPipeline):
 
     def record_fills(self, fills):
         for fill in fills:
-            self.ledger.append("paper_fill", fill, correlation_id=fill["execution_id"], source=self.config.source)
+            owner = fill["entry_id"]
+            strategy = self.strategy_id if owner.startswith("paper-") else "manual"
+            self.ledger.append("paper_fill", {**fill, "strategy_id": strategy},
+                               correlation_id=fill["execution_id"], source=self.config.source)
+
+    def record_mark(self, account):
+        """Capture marked equity even for manual inventory and strategy-off sessions."""
+        candle = account["candles"].get(self.symbol)
+        if candle:
+            self.ledger.append("paper_mark", {
+                **candle, "symbol": self.symbol, "equity": account["equity"],
+                "net_pnl": account["equity"] - account["initial_cash"],
+            }, source=self.config.source)
 
     def cancel_all(self):
         cancelled = self.broker.cancel_all()
@@ -157,6 +169,7 @@ class PaperTradingPipeline(ShadowTradingPipeline):
         self.last_fills = self.broker.on_market(state)
         self.record_fills(self.last_fills)
         account = self.broker.snapshot()
+        self.record_mark(account)
         position = account["positions"].get(state.symbol)
         before = previous["positions"].get(state.symbol)
         if before and before["entry_id"].startswith("paper-"):
@@ -179,6 +192,7 @@ class PaperTradingPipeline(ShadowTradingPipeline):
             return []
         receipts = super().process_state(
             state, current_drawdown_pct=max(current_drawdown_pct, _drawdown(account)),
+            exposure_pct=100 * (account["equity"] - account["cash"]) / account["equity"] if account["equity"] else None,
             operator_allows_trading=operator_allows_trading and not pending and not (before and not position),
             **kwargs,
         )

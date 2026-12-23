@@ -54,8 +54,11 @@ class PaperSession:
         return self.pipeline.cancel_all()
 
     def flatten(self, command):
-        fills = self.pipeline.broker.flatten(command["execution_id"])
-        self.pipeline.record_fills(fills)
+        broker = self.pipeline.broker
+        fills, created = broker.flatten_once(command["execution_id"])
+        if created and fills:
+            self.pipeline.record_fills(fills)
+            self.pipeline.record_mark(broker.snapshot())
         return {"status": "flattened", "fills": fills}
 
     def process_market(self, state, *, allow_entries):

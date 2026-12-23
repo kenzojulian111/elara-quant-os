@@ -153,6 +153,7 @@ class PaperBroker:
                 "unrealized_pnl": equity - account["initial_cash"] - account["realized_pnl"],
                 "positions": account["positions"],
                 "orders": account["orders"],
+                "candles": account["candles"],
                 "timestamps": {k: v["timestamp"] for k, v in account["candles"].items()},
             }
         )
@@ -283,6 +284,7 @@ class PaperBroker:
             status = "partially_filled" if pos["amount"] else "filled"
         return dict(
             execution_id=execution_id,
+            entry_id=pos["entry_id"],
             symbol=symbol,
             side=side,
             amount=amount,
@@ -352,19 +354,23 @@ class PaperBroker:
 
     def flatten(self, execution_id: str) -> list[dict]:
         """Emergency simulation at last marks less slippage, without a volume cap."""
+        return self.flatten_once(execution_id)[0]
+
+    def flatten_once(self, execution_id: str) -> tuple[list[dict], bool]:
+        """Return the original receipt on retry, signalling whether to record new fills."""
         execution_id = _identifier(execution_id)
         with self._transaction() as account:
             if execution_id in account["orders"]:
                 raise ValueError("conflicting paper execution id")
             if execution_id in account["flattened"]:
-                return _public(account["flattened"][execution_id])
+                return _public(account["flattened"][execution_id]), False
             self._cancel_pending(account)
             fills = []
             for symbol, pos in list(account["positions"].items()):
                 price = pos["mark_price"] * (1 - self.slip)
                 fills.append(self._settle(account, symbol, execution_id, pos["amount"], price, "flatten"))
             account["flattened"][execution_id] = fills
-            return _public(fills)
+            return _public(fills), True
 
 
 class InMemoryPaperBroker(PaperBroker):
