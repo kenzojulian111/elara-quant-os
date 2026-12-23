@@ -112,6 +112,7 @@ class TradingDashboardTests(unittest.TestCase):
         self.assertEqual(bar(39).close, view["history"][-1]["close"])
         self.assertEqual(view["history"][-1]["equity"], view["account"]["equity"])
         self.assertEqual(20, len(view["decisions"]))
+        self.assertEqual(bar(39).ts.isoformat(), view["decisions"][0]["market_timestamp"])
         self.assertEqual(view["decisions"][:3], self.get("decisions?limit=3")["items"])
         self.assertAlmostEqual(view["account"]["realized_pnl"], view["strategies"][0]["realized_pnl"])
         self.assertAlmostEqual(view["account"]["fees"], view["strategies"][0]["fees"])

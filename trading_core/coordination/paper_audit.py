@@ -105,6 +105,7 @@ class PaperAuditRepository:
         orders = {}
         history = deque(maxlen=240)
         strategies = {}
+        last_market = None
 
         def stats(name):
             return strategies.setdefault(
@@ -119,9 +120,12 @@ class PaperAuditRepository:
             )
 
         def collect(record):
+            nonlocal last_market
             kind, data = record["event_type"], record["payload"]
             trace = record.get("trace_id") or data.get("trace_id")
-            if kind == "paper_mark":
+            if kind == "market_data":
+                last_market = data
+            elif kind == "paper_mark":
                 # A flatten can revalue the account at the same closing price.
                 if history and history[-1]["timestamp"] == data["timestamp"]:
                     history.pop()
@@ -132,6 +136,11 @@ class PaperAuditRepository:
                 reasons = data.get("reasons") or []
                 rows[trace] = {
                     "entry_time": data.get("created_at") or record.get("timestamp") or "",
+                    "market_timestamp": (
+                        last_market.get("timestamp")
+                        if last_market and data.get("action_id") and data["action_id"] == last_market.get("action_id")
+                        else None
+                    ),
                     "symbol": data.get("symbol") or "",
                     "direction": data.get("decision") or "",
                     "status": data.get("status") or "observed",

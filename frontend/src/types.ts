@@ -1,5 +1,6 @@
 interface ElaraDecisionRow {
   entry_time: string;
+  market_timestamp?: string | null;
   symbol: string;
   direction: string;
   status: string;
@@ -20,6 +21,17 @@ interface PaperBar {
   volume: number;
   equity: number;
   net_pnl: number;
+}
+
+interface MarketQuotes {
+  timeframe?: string;
+  available_symbols?: Array<{
+    symbol: string;
+    price: number | null;
+    change_pct?: number | null;
+    trend?: number[];
+    updated_at?: number;
+  }>;
 }
 
 interface TradingSnapshot {

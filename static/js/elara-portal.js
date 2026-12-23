@@ -79,15 +79,6 @@
         return '';
     }
 
-    function detectSystemTheme() {
-        try {
-            if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
-                return THEME_TOKYO_NIGHT;
-            }
-        } catch (_) {}
-        return THEME_KYOTO;
-    }
-
     function applyTheme(theme, persist = true) {
         const nextTheme = normalizeTheme(theme);
         document.body.setAttribute('data-theme', nextTheme);
@@ -101,8 +92,8 @@
         const btn = document.getElementById('theme-toggle-btn');
         if (btn) {
             btn.innerText = nextTheme === THEME_TOKYO_NIGHT
-                ? 'Switch to Kyoto'
-                : 'Switch to Tokyo Night';
+                ? 'Light theme'
+                : 'Dark theme';
         }
         if (persist) {
             localStorage.setItem(THEME_KEY, nextTheme);
@@ -117,30 +108,8 @@
         applyTheme(current === THEME_TOKYO_NIGHT ? THEME_KYOTO : THEME_TOKYO_NIGHT);
     }
 
-    function syncThemeWithSystemWhenUnset() {
-        try {
-            if (!window.matchMedia) return;
-            const media = window.matchMedia('(prefers-color-scheme: dark)');
-            const onChange = (event) => {
-                if (readStoredTheme()) return;
-                applyTheme(event.matches ? THEME_TOKYO_NIGHT : THEME_KYOTO, false);
-            };
-            if (typeof media.addEventListener === 'function') {
-                media.addEventListener('change', onChange);
-            } else if (typeof media.addListener === 'function') {
-                media.addListener(onChange);
-            }
-        } catch (_) {}
-    }
-
     function initTheme() {
-        const saved = readStoredTheme();
-        if (saved) {
-            applyTheme(saved, false);
-            return;
-        }
-        applyTheme(detectSystemTheme(), false);
-        syncThemeWithSystemWhenUnset();
+        applyTheme(readStoredTheme() || THEME_TOKYO_NIGHT, false);
     }
 
     function showLegacyBanner() {
@@ -654,6 +623,7 @@
         renderMarketCard('user', 'crypto', crypto);
         renderMarketCard('admin', 'stock', stock);
         renderMarketCard('admin', 'crypto', crypto);
+        apex.renderWatchlist(crypto, stock);
         refreshAlertSymbolSuggestions();
     }
 
@@ -987,8 +957,6 @@
         document.getElementById('role-badge').innerText = role;
         const displayName = (currentProfile.name || email).trim();
         document.getElementById('apex-user-name').textContent = displayName;
-        document.getElementById('apex-avatar').textContent = displayName.split(/\s+/).slice(0, 2)
-            .map(word => word[0]).join('').toUpperCase();
         document.getElementById('admin-root').style.display = isAdminRole() ? 'block' : 'none';
         configureWorkspaceByRole();
     }
@@ -2133,6 +2101,13 @@
         const statusEl = document.getElementById('cmd-status');
         const command = input.value.trim();
         if (!command) return;
+        const local = apex.command(command);
+        if (local !== null) {
+            statusEl.className = '';
+            statusEl.textContent = local;
+            input.value = '';
+            return;
+        }
         statusEl.className = 'muted';
         statusEl.innerText = 'sending...';
         const out = await fetchJson('/api/control', {
@@ -2187,7 +2162,11 @@
     document.getElementById('create-user-btn').addEventListener('click', createUser);
     document.getElementById('send-command').addEventListener('click', sendQuickCommand);
     document.getElementById('quick-command').addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') sendQuickCommand();
+        if (e.key === 'Escape') {
+            e.target.value = '';
+            document.getElementById('cmd-status').textContent = '';
+            e.target.blur();
+        } else if (e.key === 'Enter' && !e.repeat && !e.isComposing) sendQuickCommand();
     });
     document.getElementById('logout-btn').addEventListener('click', logout);
     const legacyBtn = document.getElementById('open-legacy');

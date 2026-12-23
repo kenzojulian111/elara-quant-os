@@ -1,749 +1,401 @@
-/* ==========================================================================
-   Elara Quant OS — Apex Dark Glassmorphism Dashboard Theme
-   ========================================================================== */
-
-:root {
-  --apex-bg-outer: #08090f;
-  --apex-bg-shell: #0d0f17;
-  --apex-bg-sidebar: #0e1018;
-  --apex-bg-card: #131621;
-  --apex-bg-card-elevated: #171b28;
-  --apex-bg-input: #141722;
-  --apex-border: rgba(255, 255, 255, 0.07);
-  --apex-border-highlight: rgba(255, 255, 255, 0.14);
-  --apex-text-primary: #f3f5fb;
-  --apex-text-secondary: #8c93a8;
-  --apex-text-muted: #8d97ae;
-  --apex-accent-blue: #6e8efb;
-  --apex-accent-glow: rgba(122, 150, 255, 0.32);
-  --apex-emerald: #2ed573;
-  --apex-emerald-bg: rgba(46, 213, 115, 0.12);
-  --apex-rose: #ff6b81;
-  --apex-rose-bg: rgba(255, 107, 129, 0.12);
-  --apex-amber: #f7b731;
-}
-
+/* Terminal shell. Prices and P&L use tabular figures throughout. */
 body.apex-body {
+  --apex-bg: #06080a;
+  --apex-panel: #0a0d10;
+  --apex-head: #191e24;
+  --apex-border: #30373f;
+  --apex-line: #1b2128;
+  --apex-text: #edf0f3;
+  --apex-muted: #98a4b3;
+  --apex-amber: #ffac33;
+  --apex-emerald: #31db9f;
+  --apex-rose: #ff5c67;
+  --apex-accent-blue: #65c7ff;
+  --apex-highlight: #142737;
+  --apex-mono: 'JetBrains Mono', Consolas, 'Liberation Mono', monospace;
+  --apex-sans: Inter, 'Segoe UI', sans-serif;
+  --gap: 6px;
+  background: var(--apex-bg);
+  color: var(--apex-text);
   margin: 0;
-  min-height: 100vh;
-  background:
-    radial-gradient(circle at 75% 8%, rgba(120, 148, 255, 0.18), transparent 28%),
-    radial-gradient(circle at 18% 85%, rgba(88, 108, 220, 0.12), transparent 36%),
-    var(--apex-bg-outer) !important;
-  color: var(--apex-text-primary) !important;
-  font-family: "Inter", "M PLUS 1p", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
-  -webkit-font-smoothing: antialiased;
+  padding: 0;
+  font: 12px/1.4 var(--apex-mono);
+  font-variant-numeric: tabular-nums;
+  scrollbar-color: var(--apex-border) var(--apex-bg);
+  color-scheme: dark;
 }
-
 body.apex-body[data-apex-mode="light"] {
-  --apex-bg-outer: #eef1f8;
-  --apex-bg-shell: #f7f9fc;
-  --apex-bg-sidebar: #f1f4f9;
-  --apex-bg-card: #ffffff;
-  --apex-bg-card-elevated: #f3f6fb;
-  --apex-bg-input: #ebeff7;
-  --apex-border: rgba(15, 23, 42, 0.08);
-  --apex-border-highlight: rgba(15, 23, 42, 0.15);
-  --apex-text-primary: #0f172a;
-  --apex-text-secondary: #475569;
-  --apex-text-muted: #586883;
-  --apex-rose: #af193f;
-  --apex-amber: #87520b;
-  --apex-emerald: #177541;
+  --apex-bg: #ebeff3;
+  --apex-panel: #fff;
+  --apex-head: #e1e7ed;
+  --apex-border: #b9c5cf;
+  --apex-line: #dfe5ec;
+  --apex-text: #0e1621;
+  --apex-muted: #526275;
+  --apex-amber: #9c5100;
+  --apex-emerald: #04764a;
+  --apex-rose: #c52437;
+  --apex-accent-blue: #00659c;
+  --apex-highlight: #e0f2ff;
+  color-scheme: light;
 }
-
-/* Outer Window Frame */
-.apex-window-frame {
-  max-width: 1460px;
-  margin: 22px auto;
-  background: var(--apex-bg-shell);
-  border: 1px solid var(--apex-border-highlight);
-  border-radius: 22px;
-  box-shadow:
-    0 32px 80px rgba(0, 0, 0, 0.65),
-    0 0 0 1px rgba(255, 255, 255, 0.03) inset;
-  display: grid;
-  grid-template-columns: 248px minmax(0, 1fr);
-  overflow: hidden;
-  position: relative;
+.apex-body::after { content: none; }
+.apex-window-frame { min-height: 100vh; }
+.apex-body :where(.desk-grid, .desk-header, .desk-statusline, #apex-replay) :is(input, button) {
+  font: inherit;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  box-shadow: none;
 }
+.apex-body button { cursor: pointer; }
+.apex-body button:disabled { cursor: default; opacity: .65; }
+.apex-body :focus-visible { outline: 2px solid var(--apex-accent-blue); outline-offset: -2px; }
+.apex-body :is(.desk-header, .desk-grid, .desk-statusline, #apex-replay) button:enabled:hover {
+  background: var(--apex-highlight);
+  color: var(--apex-accent-blue);
+}
+.apex-body .apex-delta-up, .apex-body [data-state="paper_filled"] { color: var(--apex-emerald); }
+.apex-body .apex-delta-down, .apex-body [data-state="paper_rejected"] { color: var(--apex-rose); }
+.apex-body [data-state^="blocked"], .apex-warning { color: var(--apex-amber); }
 
-/* Ambient Light Glow near Top-Right Theme Toggle (as in screenshot) */
-.apex-window-frame::before {
-  content: "";
+/* Keyboard navigation and command line */
+.desk-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--apex-panel);
+  border-bottom: 1px solid var(--apex-border);
+}
+.apex-body :is([id^="apex-"], .bento-admin-market, .bento-admin-health) { scroll-margin-top: 92px; }
+.desk-titlebar, .desk-nav, .desk-tools, .desk-command, .desk-prompt,
+.desk-statusline, .desk-head, .desk-tabs, .desk-brand, .desk-quote, .desk-confidence, .desk-theme {
+  display: flex;
+  align-items: center;
+}
+.desk-titlebar { padding: 0 12px; gap: 20px; min-height: 43px; border-bottom: 1px solid var(--apex-line); }
+.desk-brand { font: 800 17px/1 var(--apex-sans); letter-spacing: .04em; gap: 5px; margin: 0; }
+.desk-brand > span { color: var(--apex-amber); }
+.desk-mark {
+  background: currentColor;
+  width: 19px;
+  height: 18px;
+  margin-right: 4px;
+  transform: skewX(-12deg);
+  clip-path: polygon(0 0,100% 0,100% 22%,0 22%,0 39%,75% 39%,75% 61%,0 61%,0 78%,100% 78%,100% 100%,0 100%);
+}
+.desk-nav { align-self: stretch; counter-reset: tab; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.apex-body .desk-nav button {
+  counter-increment: tab;
+  height: 100%;
+  padding: 0 12px;
+  font: 600 12px var(--apex-sans);
+  color: var(--apex-muted);
+  white-space: nowrap;
+  border-bottom: 2px solid transparent;
+}
+.desk-nav button::before { content: counter(tab, decimal-leading-zero); margin-right: 6px; font: 11px var(--apex-mono); }
+.apex-body .desk-nav .is-active { border-color: var(--apex-amber); color: var(--apex-amber); background: color-mix(in srgb, var(--apex-amber) 8%, transparent); }
+.desk-tools { margin-left: auto; gap: 14px; color: var(--apex-muted); white-space: nowrap; }
+#apex-utc { color: var(--apex-text); }
+.desk-theme { border: 1px solid var(--apex-border); }
+.apex-body .desk-theme button { font-size: 15px; width: 27px; height: 24px; }
+.apex-body .desk-theme .is-active { color: var(--apex-amber); background: var(--apex-head); }
+#open-account { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+#apex-user-name { color: var(--apex-text); }
+#role-badge { font-size: 10px; }
+.desk-command { gap: 14px; padding: 5px 10px; color: var(--apex-muted); font-size: 11px; text-transform: uppercase; }
+.desk-prompt {
+  flex: 1;
+  max-width: 690px;
+  min-width: 140px;
+  background: var(--apex-bg);
+  border: 1px solid var(--apex-border);
+  padding: 0 9px;
+  gap: 8px;
+  height: 28px;
+  color: var(--apex-amber);
+  font-weight: bold;
+  font-size: 13px;
+}
+.desk-prompt:focus-within { border-color: var(--apex-amber); }
+.desk-prompt > span { white-space: nowrap; }
+.desk-prompt kbd { color: var(--apex-muted); font-size: 10px; white-space: nowrap; }
+.apex-body #quick-command { min-width: 0; outline: 0; height: 100%; font-size: 12px; font-weight: 500; }
+.apex-body .desk-header #send-command { margin-left: -14px; font-weight: bold; background: var(--apex-amber); color: var(--apex-bg); padding: 0 14px; height: 28px; }
+#cmd-status { text-transform: none; }
+#cmd-status:empty { display: none; }
+#cmd-status:not(:empty) {
   position: absolute;
-  top: -38px;
-  right: 175px;
-  width: 220px;
-  height: 150px;
-  background: radial-gradient(circle, rgba(220, 232, 255, 0.26) 0%, rgba(125, 152, 255, 0.08) 48%, transparent 74%);
-  pointer-events: none;
-  z-index: 2;
-  filter: blur(8px);
+  top: 100%;
+  left: 10px;
+  padding: 10px;
+  color: var(--apex-text);
+  background: var(--apex-head);
+  border: 1px solid var(--apex-amber);
+  max-width: calc(100% - 20px);
+  overflow-wrap: anywhere;
 }
+#apex-context { margin-left: auto; letter-spacing: .04em; }
+.apex-body #market-stream-status { font: inherit; color: var(--apex-accent-blue); padding: 0; border: 0; background: transparent; min-width: 0; }
+.apex-body #market-stream-status:is(.market-stream-error,.market-stream-offline) { color: var(--apex-rose); }
+#apex-mode { border: 1px solid currentColor; padding: 2px 7px; font-weight: bold; }
+#apex-mode[data-mode=paper] { color: var(--apex-amber); }
+#apex-mode[data-mode=live] { color: var(--apex-rose); }
+.apex-body #apex-refresh { color: var(--apex-text); font-size: 12px; white-space: nowrap; }
 
-/* ======================== SIDEBAR ======================== */
-.apex-sidebar {
-  background: var(--apex-bg-sidebar);
-  border-right: 1px solid var(--apex-border);
-  padding: 20px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  z-index: 3;
-}
-
-.apex-brand-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 4px 6px 12px;
-  border-bottom: 1px solid var(--apex-border);
-}
-
-.apex-brand-left {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-}
-
-.apex-brand-logo {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  background: linear-gradient(145deg, #ffffff 0%, #aeb9d6 100%);
-  color: #0d0f17;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 800;
-  font-size: 15px;
-  box-shadow: 0 4px 14px rgba(255, 255, 255, 0.16);
-}
-
-.apex-brand-name {
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--apex-text-primary);
-}
-
-.apex-brand-caret {
-  color: var(--apex-text-muted);
-  font-size: 12px;
-}
-
-/* Search / Command Box */
-.apex-search-box {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: var(--apex-bg-input);
-  border: 1px solid var(--apex-border);
-  border-radius: 10px;
-  padding: 8px 10px;
-}
-
-.apex-search-icon {
-  color: var(--apex-text-muted);
-  font-size: 13px;
-}
-
-.apex-search-box input {
-  background: transparent !important;
-  border: none !important;
-  outline: none !important;
-  color: var(--apex-text-primary) !important;
-  font-size: 12.5px;
-  width: 100%;
-  padding: 0 !important;
-}
-
-.apex-search-box input::placeholder {
-  color: var(--apex-text-muted);
-}
-
-.apex-kbd-group {
-  display: inline-flex;
-  gap: 3px;
-  flex-shrink: 0;
-}
-
-.apex-kbd {
-  font-size: 10px;
-  font-family: "JetBrains Mono", monospace;
-  color: var(--apex-text-secondary);
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid var(--apex-border);
-  border-radius: 4px;
-  padding: 1px 5px;
-}
-
-.apex-command-actions { display: flex; gap: 6px; align-items: center; }
-
-/* Navigation Groups */
-.apex-nav-group {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.apex-nav-label {
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--apex-text-muted);
-  padding: 4px 10px 6px;
-}
-
-.apex-nav-btn {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 10px;
-  padding: 9px 11px;
-  color: var(--apex-text-secondary);
-  font-size: 13px;
-  font-weight: 500;
-  text-align: left;
-  cursor: pointer;
-  transition: all 0.16s ease;
-}
-
-.apex-nav-btn:hover {
-  color: var(--apex-text-primary);
-  background: rgba(255, 255, 255, 0.03);
-}
-
-.apex-nav-btn.is-active {
-  color: var(--apex-text-primary);
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.03));
-  border-color: var(--apex-border-highlight);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
-}
-
-.apex-nav-icon {
-  width: 16px;
-  text-align: center;
-  opacity: 0.85;
-}
-
-.apex-verify-btn {
-  width: 100%;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--apex-border-highlight);
-  border-radius: 8px;
-  color: var(--apex-text-primary);
-  font-size: 11.5px;
-  font-weight: 500;
-  padding: 7px 10px;
-  cursor: pointer;
-  transition: background 0.15s ease;
-}
-
-.apex-verify-btn:hover {
-  background: rgba(255, 255, 255, 0.11);
-}
-
-/* ======================== MAIN CONTENT AREA ======================== */
-.apex-main {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  background: var(--apex-bg-shell);
-}
-
-/* Top Header Bar */
-.apex-topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 18px 26px;
-  border-bottom: 1px solid var(--apex-border);
-  position: relative;
-  z-index: 3;
-}
-
-.apex-page-title {
-  font-size: 19px;
-  font-weight: 600;
-  margin: 0;
-  letter-spacing: -0.02em;
-}
-
-.apex-topbar-right {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
-/* Theme Pill (Moon / Sun with Glow) */
-.apex-theme-pill {
-  display: inline-flex;
-  align-items: center;
-  background: #151926;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 999px;
-  padding: 3px;
-  gap: 2px;
-  box-shadow: 0 0 24px rgba(185, 205, 255, 0.22);
-}
-
-.apex-theme-btn {
-  width: 28px;
-  height: 24px;
-  border-radius: 999px;
-  border: none;
-  background: transparent;
-  color: var(--apex-text-secondary);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 13px;
-  transition: all 0.15s ease;
-}
-
-.apex-theme-btn.is-active {
-  background: rgba(255, 255, 255, 0.14);
-  color: #ffffff;
-  box-shadow: 0 0 12px rgba(255, 255, 255, 0.25);
-}
-
-.apex-bell-btn {
-  width: 34px;
-  height: 34px;
-  border-radius: 999px;
-  border: 1px solid var(--apex-border);
-  background: var(--apex-bg-card);
-  color: var(--apex-text-secondary);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.apex-user-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  padding-left: 12px;
-  border-left: 1px solid var(--apex-border);
-}
-
-.apex-user-name {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--apex-text-primary);
-}
-
-.apex-user-avatar {
-  width: 30px;
-  height: 30px;
-  border-radius: 999px;
-  background: linear-gradient(135deg, #6e8efb, #a777e3);
-  color: #fff;
-  font-size: 12px;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-}
-
-/* Sub-Header Filter Toolbar */
-.apex-subbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 16px 26px 8px;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.apex-range-tabs {
-  display: inline-flex;
-  background: var(--apex-bg-card);
-  border: 1px solid var(--apex-border);
-  border-radius: 10px;
-  padding: 3px;
-  gap: 2px;
-}
-
-.apex-range-tab {
-  background: transparent;
-  border: none;
-  color: var(--apex-text-secondary);
-  font-size: 12px;
-  font-weight: 500;
-  padding: 6px 12px;
-  border-radius: 7px;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.apex-range-tab.is-active {
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--apex-text-primary);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
-}
-
-.apex-subbar-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.apex-pill-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  background: var(--apex-bg-card);
-  border: 1px solid var(--apex-border-highlight);
-  color: var(--apex-text-primary);
-  font-size: 12px;
-  font-weight: 500;
-  padding: 7px 13px;
-  border-radius: 9px;
-  cursor: pointer;
-}
-
-.apex-pill-btn:hover {
-  background: var(--apex-bg-card-elevated);
-}
-
-/* ======================== DASHBOARD CONTENT GRID ======================== */
-.apex-content {
-  padding: 12px 26px 28px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-/* Top 3 KPI Row */
-.apex-kpi-row {
+/* Six regions share the viewport. Large tables scroll within the panel. */
+.desk-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
+  grid-template-columns: minmax(266px, 23fr) minmax(480px, 52fr) minmax(286px, 25fr);
+  grid-template-areas: "watch chart equity" "signal log inventory";
+  grid-template-rows: minmax(382px, 1.2fr) minmax(314px, 1fr);
+  height: clamp(710px, calc(100dvh - 116px), 1220px);
+  gap: var(--gap);
+  padding: var(--gap);
 }
-
+.desk-market { grid-area: chart; }
+.desk-watch { grid-area: watch; }
+.desk-equity { grid-area: equity; }
+.desk-signal { grid-area: signal; }
+.desk-log { grid-area: log; }
+#apex-inventory { grid-area: inventory; }
+.apex-card, .desk-stack { min-width: 0; min-height: 0; }
 .apex-card {
-  background:
-    radial-gradient(circle at 50% 0%, rgba(135, 160, 255, 0.07), transparent 60%),
-    var(--apex-bg-card);
+  background: var(--apex-panel);
   border: 1px solid var(--apex-border);
-  border-top-color: var(--apex-border-highlight);
-  border-radius: 16px;
-  padding: 18px 20px;
-  position: relative;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.25);
+  color: var(--apex-text);
+  overflow: auto;
+  scrollbar-width: thin;
 }
-
-.apex-kpi-label {
-  font-size: 12.5px;
-  color: var(--apex-text-secondary);
-  margin-bottom: 10px;
-  display: flex;
-  align-items: center;
+.desk-grid .apex-card, .desk-stack { display: flex; flex-direction: column; }
+.desk-stack { gap: var(--gap); }
+.desk-stack > section { flex: 1; }
+.desk-signal > section:last-child { flex: 1.12; }
+.desk-head {
+  flex: 0 0 auto;
   justify-content: space-between;
-}
-
-.apex-kpi-body {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.apex-kpi-value {
-  font-size: 28px;
-  font-weight: 700;
-  letter-spacing: -0.03em;
-  color: var(--apex-text-primary);
-}
-
-.apex-delta-badge {
-  font-size: 11.5px;
-  font-weight: 600;
-  padding: 3px 8px;
-  border-radius: 6px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.apex-delta-up {
-  background: var(--apex-emerald-bg);
-  color: var(--apex-emerald);
-  border: 1px solid rgba(46, 213, 115, 0.24);
-}
-
-.apex-delta-down {
-  background: var(--apex-rose-bg);
-  color: var(--apex-rose);
-  border: 1px solid rgba(255, 107, 129, 0.24);
-}
-
-/* Middle 3-Column Bento Grid */
-.apex-bento-middle {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-  align-items: stretch;
-}
-
-.apex-bento-center-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-/* Left Card: Total Revenue / Portfolio Equity */
-.apex-revenue-card {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.apex-rev-title {
-  font-size: 13px;
-  color: var(--apex-text-secondary);
-  margin: 0 0 6px;
-}
-
-.apex-rev-big {
-  font-size: 34px;
-  font-weight: 700;
-  letter-spacing: -0.03em;
-  margin: 0 0 6px;
-}
-
-.apex-mini-stats-row {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--apex-border);
-}
-
-.apex-mini-stat-label {
-  font-size: 10.5px;
-  color: var(--apex-text-muted);
-  margin-bottom: 4px;
-}
-
-.apex-mini-stat-val {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--apex-text-primary);
-}
-
-.apex-info-banner {
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid var(--apex-border);
-  border-radius: 9px;
-  padding: 8px 12px;
-  font-size: 11.5px;
-  color: var(--apex-text-secondary);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-/* Decision and engine status */
-.apex-insight-card {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.apex-card-head-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.apex-card-title {
-  font-size: 13.5px;
-  font-weight: 600;
-  margin: 0;
-}
-
-.apex-small-btn {
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--apex-border-highlight);
-  color: var(--apex-text-primary);
+  background: var(--apex-head);
+  padding: 0 10px;
+  gap: 5px;
+  min-height: 31px;
+  color: var(--apex-muted);
+  border-bottom: 1px solid var(--apex-border);
   font-size: 11px;
-  padding: 5px 11px;
-  border-radius: 8px;
-  cursor: pointer;
 }
-
-.apex-impressions-card {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.apex-imp-kicker {
-  font-size: 10px;
-  letter-spacing: 0.06em;
-  color: var(--apex-text-muted);
-  text-transform: uppercase;
-}
-
-.apex-imp-price {
-  font-size: 19px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-}
-
-/* ======================== BOTTOM TABLE CARD ======================== */
-.apex-table-card {
-  padding: 18px 20px;
-}
-
-.apex-table-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 14px;
-  gap: 12px;
-}
-
-.apex-table-search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: var(--apex-bg-input);
-  border: 1px solid var(--apex-border);
-  border-radius: 10px;
-  padding: 7px 12px;
-  min-width: 240px;
-}
-
-.apex-table-search input {
-  background: transparent !important;
-  border: none !important;
-  outline: none !important;
-  color: var(--apex-text-primary) !important;
-  font-size: 12.5px;
-  width: 100%;
-  padding: 0 !important;
-}
-
-.apex-ledger-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12.5px;
-}
-
-.apex-ledger-table thead th {
-  text-align: left;
-  color: var(--apex-text-muted);
-  font-weight: 500;
-  font-size: 11.5px;
-  padding: 10px 12px;
-  background: rgba(255, 255, 255, 0.03);
-  border-top: 1px solid var(--apex-border);
-  border-bottom: 1px solid var(--apex-border);
-}
-
-.apex-ledger-table tbody td {
-  padding: 12px;
-  border-bottom: 1px solid var(--apex-border);
-  vertical-align: middle;
-}
-
-.apex-td-muted {
-  color: var(--apex-text-secondary);
-}
-
-/* Deep Operational Panels Below Main Bento Fold */
-.apex-ops-divider {
-  margin-top: 12px;
-  padding-top: 16px;
-  border-top: 1px solid var(--apex-border);
-}
-
-@media (max-width: 1120px) {
-  .apex-window-frame {
-    grid-template-columns: minmax(0, 1fr);
-    margin: 0;
-    border-radius: 0;
-  }
-  .apex-sidebar, .apex-nav-group {
-    flex-flow: row wrap;
-    align-items: center;
-    gap: 6px;
-  }
-  .apex-brand-row { padding: 4px; border: 0; }
-  .apex-nav-group { flex: 1 1 100%; }
-  .apex-nav-label, #open-account { display: none; }
-  .apex-nav-btn { width: auto; }
-}
-
-.apex-topbar, .apex-topbar > div, .apex-kpi-body, .apex-table-header,
-.apex-subbar-actions, .apex-range-tabs { flex-wrap: wrap; }
-.apex-topbar { gap: 14px; }
-.apex-card, .apex-ops-divider, .apex-table-search { min-width: 0; overflow-wrap: anywhere; }
-.apex-main, .apex-card { font-variant-numeric: tabular-nums; }
-.apex-main { font-size: 13px; }
-.apex-card { color: var(--apex-text-primary); }
-.apex-insight-card { flex: 1; }
-.apex-history, .apex-health, #apex-bar-detail, #apex-freshness {
-  color: var(--apex-text-secondary);
-  font-size: 12px;
-  line-height: 1.65;
-}
-.apex-history svg {
-  display: block;
-  width: 100%;
-  height: 150px;
-  background: repeating-linear-gradient(to bottom, var(--apex-border) 0 1px, transparent 1px 25%);
-  cursor: crosshair;
-}
-.apex-history > div, #apex-bar-detail { font-size: 11px; }
-.apex-health {
+.desk-head h2 { margin: 0; font: 700 11.5px/1.4 var(--apex-sans); letter-spacing: .065em; text-transform: uppercase; color: var(--apex-amber); }
+.apex-body .desk-head button, .apex-body .desk-statusline button { color: var(--apex-accent-blue); }
+.desk-tabs { gap: 3px; }
+.desk-tabs > span { padding-right: 6px; text-transform: uppercase; }
+.apex-body .desk-tabs button { color: var(--apex-text); padding: 3px 7px; }
+.apex-body .desk-tabs button.is-active { color: var(--apex-bg); background: var(--apex-amber); font-weight: bold; }
+.desk-quote { padding: 10px 13px 3px; gap: 14px; flex-wrap: wrap; }
+#apex-market-headline-symbol { font: 700 18px var(--apex-sans); }
+#apex-market-headline-price, #apex-total-equity { font: 600 24px/1.25 var(--apex-mono); letter-spacing: -.035em; }
+#apex-price-change { font-size: 13px; }
+#apex-bar-detail { color: var(--apex-muted); font-size: 11px; padding: 0 12px 7px; }
+#apex-market-chart, #apex-portfolio-chart { display: block; margin: 0 9px 7px; }
+#apex-market-chart { flex: 1 0 230px; min-height: 0; }
+#apex-portfolio-chart { flex: 1 0 88px; min-height: 0; }
+.desk-equity .desk-pairs { flex-shrink: 0; line-height: 22px; }
+.desk-balance { padding: 10px 12px 6px; }
+#apex-quote { color: var(--apex-muted); font-size: 11px; }
+.desk-balance div, .desk-statusline { display: flex; align-items: center; justify-content: space-between; }
+.desk-pairs {
   display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 6px;
   margin: 0;
+  padding: 0 11px 5px;
+  grid-template-columns: auto 1fr;
+  color: var(--apex-muted);
+  line-height: 24px;
 }
-.apex-health dd { text-align: right; color: var(--apex-text-primary); margin: 0; }
-.apex-body #apex-freshness.apex-warning { color: var(--apex-amber); }
-#apex-mode[data-mode="live"] { background: var(--apex-rose-bg); color: var(--apex-rose); border-color: currentColor; }
-#apex-mode[data-mode="paper"] { color: var(--apex-text-primary); border-color: var(--apex-accent-blue); }
-.apex-main button:disabled { cursor: default; opacity: 0.5; }
-#apex-inventory > h3 { margin: 0 0 12px; }
-#apex-inventory > .table-wrap + h3 { margin-top: 20px; }
-.apex-table-card .table-wrap { max-height: 430px; overflow: auto; background: var(--apex-bg-card); }
-.apex-ledger-table thead th { background: var(--apex-bg-card-elevated); }
-.apex-ledger-table td { white-space: pre-line; line-height: 1.5; }
-#apex-decision-tbody td:nth-child(4), #apex-decision-tbody td:nth-child(6) { min-width: 150px; }
-#apex-replay { width: min(660px, 94%); max-height: 85vh; position: fixed; line-height: 1.6; }
-#apex-replay::backdrop { background: rgba(4, 6, 20, .66); }
-#apex-replay summary { cursor: pointer; margin-top: 18px; }
-#apex-replay-json { white-space: pre-wrap; font-size: 12px; }
-@media (max-width: 860px) {
-  .apex-bento-middle, .apex-kpi-row { grid-template-columns: minmax(0, 1fr); }
-  .apex-topbar, .apex-subbar, .apex-content, .apex-card { padding: 12px; }
-  .apex-topbar-right { gap: 8px; }
-  .apex-range-tab { padding: 6px; }
+.desk-pairs > * { border-top: 1px solid var(--apex-line); }
+.desk-pairs dd { text-align: right; color: var(--apex-text); margin: 0; text-transform: uppercase; }
+.desk-signal .desk-pairs { flex: 1; align-items: stretch; }
+.desk-signal .desk-pairs > * { display: grid; align-items: center; }
+.desk-verdict { padding: 9px 11px; flex: 1; display: grid; align-content: space-between; gap: 3px; }
+#apex-signal, #apex-outcome { text-transform: uppercase; }
+#apex-signal { font-size: 14px; }
+#apex-strategy { color: var(--apex-muted); }
+.desk-confidence { gap: 10px; font-size: 11px; color: var(--apex-muted); }
+.desk-confidence meter { min-width: 0; height: 12px; flex: 1; }
+.desk-confidence meter::-webkit-meter-bar { background: var(--apex-border); border: 0; border-radius: 0; }
+.desk-confidence meter::-webkit-meter-optimum-value { background: var(--apex-accent-blue); }
+#apex-confidence { color: var(--apex-accent-blue); margin-left: auto; }
+
+/* Price monitor and event tables */
+.desk-scroll { overflow: auto; flex: 1; scrollbar-width: thin; }
+.desk-table {
+  display: table;
+  min-width: 100%;
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.desk-table thead { display: table-header-group; }
+.desk-table tbody { display: table-row-group; }
+.desk-table tr { display: table-row; }
+.desk-table :is(td, th) {
+  display: table-cell;
+  padding: 0 8px;
+  text-align: right;
+  margin: 0;
+  color: var(--apex-text);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--apex-line);
+  height: 30px;
+  border-radius: 0;
+}
+.desk-table td::before { content: none; }
+.desk-table th {
+  height: 24px;
+  background: var(--apex-panel);
+  color: var(--apex-muted);
+  font: 500 10.5px var(--apex-mono);
+  letter-spacing: .02em;
+}
+.desk-table :is(td,th):first-child { text-align: left; }
+.desk-table td:first-child { color: var(--apex-amber); }
+.desk-table td[colspan]:first-child { color: var(--apex-muted); text-align: center; border: none; height: 44px; }
+.desk-table tbody tr:hover td { background: var(--apex-highlight); }
+.desk-watch table { height: 100%; }
+.desk-watch td { height: 27px; }
+.desk-watch svg { display: inline-block; width: clamp(44px, 4.5vw, 76px); height: 21px; vertical-align: middle; }
+.desk-watch polyline { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
+.apex-body #apex-watch button { color: var(--apex-amber); font-weight: 600; height: 100%; }
+.desk-caption { color: var(--apex-muted); font-size: 11px; padding: 5px 8px; }
+.apex-body #apex-table-search {
+  max-width: min(55%, 230px);
+  font-size: 11px;
+  border: 1px solid var(--apex-border);
+  background: var(--apex-bg);
+  color: var(--apex-text);
+  padding: 3px 6px;
+}
+.desk-log :is(td, th) { text-align: left; }
+.desk-log td:first-child { color: var(--apex-muted); }
+.desk-log td:nth-child(2) { color: var(--apex-amber); }
+.desk-log :is(td, th):nth-child(4) { text-align: right; }
+.desk-log td:is(:nth-child(3), :nth-child(5)) { text-transform: uppercase; font-size: 11px; }
+.desk-log td:nth-child(6) span {
+  display: block;
+  max-width: 11ch;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  color: var(--apex-muted);
+}
+.apex-body .desk-log td button { color: var(--apex-accent-blue); font-size: 11px; padding: 5px 0; }
+#apex-inventory :is(td, th) { font-size: 11px; padding-inline: 4px; }
+#apex-inventory table:has(td[colspan]) thead { display: none; }
+#apex-inventory td[colspan] { height: 35px; }
+#apex-kpi-orders { margin-left: 4px; color: var(--apex-text); }
+.desk-statusline { padding: 5px 12px; color: var(--apex-muted); border-top: 1px solid var(--apex-border); font-size: 11px; gap: 10px; }
+.desk-statusline button { white-space: nowrap; }
+#apex-replay { padding: 0; width: min(650px, 96vw); max-height: 86dvh; overflow-wrap: anywhere; }
+#apex-replay::backdrop { background: #000a; }
+#apex-replay > :not(form) { margin: 16px; line-height: 1.65; }
+#apex-replay-summary { font: 14px var(--apex-sans); }
+#apex-replay-evidence { color: var(--apex-muted); }
+#apex-replay summary { color: var(--apex-accent-blue); cursor: pointer; }
+#apex-replay pre { white-space: pre-wrap; }
+
+/* Keep the detailed operator workspace in the same palette. */
+.apex-ops-divider {
+  --ink: var(--apex-text);
+  --heading: var(--apex-amber);
+  --text-strong: var(--apex-text);
+  --ink-soft: var(--apex-muted);
+  --line: var(--apex-border);
+  --surface-panel: var(--apex-panel);
+  --surface-soft: var(--apex-panel);
+  --surface-stat: var(--apex-bg);
+  --surface-table: var(--apex-bg);
+  --surface-th: var(--apex-head);
+  --surface-input: var(--apex-bg);
+  --table-border: var(--apex-border);
+  --table-row-border: var(--apex-line);
+  --shadow: none;
+  margin: var(--gap);
+  overflow-wrap: anywhere;
+}
+.apex-ops-divider :is(.panel, .stat, .market-card, .btn, .table-wrap, input, select, .badge) { border-radius: 0; }
+.apex-ops-divider .panel { padding: 12px; }
+.apex-ops-divider .panel::before { content: none; }
+.apex-ops-divider .section-title { color: var(--apex-amber); font: 600 13px var(--apex-sans); }
+
+@media (max-width: 1270px) {
+  .desk-titlebar { gap: 12px; }
+  .apex-body .desk-nav button { padding-inline: 8px; }
+  .desk-table :is(td, th) { padding-inline: 5px; font-size: 11px; }
+  .desk-log td:nth-child(6) span { max-width: 7ch; }
+  .desk-watch svg { width: 44px; }
+  #apex-inventory :is(td, th) { padding-inline: 2.5px; }
+  #role-badge { display: none; }
+}
+@media (max-width: 1090px) {
+  .desk-grid {
+    grid-template-columns: minmax(245px, 1fr) minmax(0, 2fr);
+    grid-template-areas: "watch chart" "equity log" "signal inventory";
+    grid-template-rows: 390px 390px 340px;
+    height: auto;
+  }
+  .desk-header { position: static; }
+  .desk-titlebar { flex-wrap: wrap; gap: 0; padding: 6px 8px 0; }
+  .desk-nav { order: 3; flex: 1 1 100%; justify-content: space-between; height: 36px; }
+  .desk-command { gap: 8px; font-size: 10px; }
+  .apex-body .desk-header #send-command { margin-left: -8px; }
+  .desk-watch svg { width: 38px; }
+  #apex-inventory :is(td, th) { font-size: 12px; }
 }
 @media (max-width: 760px) {
-  .apex-sidebar { padding: 12px; }
-  .apex-nav-group { display: grid; grid-template-columns: 1fr 1fr; }
-  .apex-nav-btn { font-size: 11px; gap: 5px; padding: 7px 3px; }
-  .apex-search-box { flex: 1; min-width: 165px; }
-  .apex-ledger-table tr + tr { margin-top: 22px; }
-  .apex-ledger-table tbody td { padding: 8px; margin: 2px 0; }
-  .apex-ledger-table td[colspan]::before { display: none; }
+  .desk-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto 352px auto auto;
+    grid-template-areas: "chart" "watch" "equity" "log" "signal" "inventory";
+  }
+  .desk-stack > section, .desk-signal > section:last-child { flex: none; }
+  .desk-stack .desk-scroll, .desk-watch .desk-scroll { flex: auto; max-height: 350px; }
+  .desk-watch svg { width: 62px; }
+  .desk-header { overflow-wrap: anywhere; }
+  .desk-nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); height: auto; }
+  .apex-body .desk-nav button { padding-inline: 3px; height: 32px; font-size: 11px; }
+  .desk-titlebar { padding-top: 9px; }
+  .desk-tools { gap: 10px; font-size: 11px; }
+  #apex-utc, .desk-prompt kbd { display: none; }
+  #open-account { max-width: 80px; }
+  .desk-brand { font-size: 14px; }
+  .desk-mark { height: 14px; width: 15px; }
+  .desk-command { flex-wrap: wrap; gap: 6px 8px; padding: 5px 7px; }
+  .desk-prompt { flex-basis: 60%; max-width: none; height: 32px; }
+  .apex-body .desk-header #send-command { height: 32px; }
+  #apex-refresh { order: 1; }
+  #apex-context { order: 2; flex: 1 1 50%; }
+  #market-stream-status, #apex-mode { order: 3; }
+  #apex-market-chart { flex: none; height: 235px; }
+  #apex-portfolio-chart { flex: none; height: 115px; }
+  .desk-equity .desk-pairs { line-height: 25px; }
+  #apex-market-headline-symbol { font-size: 16px; }
+  #apex-market-headline-price { font-size: 19px; }
+  #apex-price-change { font-size: 12px; }
+  .desk-quote { gap: 3px 12px; }
+  .desk-statusline { align-items: flex-start; flex-direction: column; }
+  .desk-head { min-height: 36px; }
+  .apex-body .desk-tabs button { padding: 6px 8px; }
+  .desk-table td { height: 33px; }
+}
+@media (max-width: 480px) {
+  .desk-log :is(th,td):nth-child(6) { display: none; }
+  .desk-log :is(th,td) { padding-inline: 3px; }
+  #apex-inventory :is(td, th) { font-size: 11px; }
+}
+@media (max-width: 365px) {
+  .desk-log :is(th,td):nth-child(4) { display: none; }
+  .desk-tools { gap: 5px; }
+  #open-account { max-width: 55px; }
+  .desk-theme button { width: 21px; }
 }

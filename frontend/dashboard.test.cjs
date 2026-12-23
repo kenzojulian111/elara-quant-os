@@ -40,6 +40,19 @@ function fixture() {
   };
 }
 
+function marketFixture(url) {
+  const symbol = new URL(url, "https://example.invalid").searchParams.get("crypto_symbol");
+  const crypto = [
+    { symbol: "AAA/USDT", price: 102, change_pct: 2, trend: [100, 101, 102] },
+    { symbol: "BBB/USDT", price: 49, change_pct: -2, trend: [50, 49] },
+  ];
+  const stock = { symbol: "XYZ", price: 40, change_pct: null, trend: [] };
+  return {
+    crypto: { ...(crypto.find(q => q.symbol === symbol) || crypto[0]), timeframe: "1h", available_symbols: crypto },
+    stock: { ...stock, timeframe: "1h", available_symbols: [stock] },
+  };
+}
+
 async function page(t) {
   const { window } = new JSDOM(html.replace(/<script[\s\S]*?<\/script>/g, ""), {
     pretendToBeVisual: true, runScripts: "dangerously", url: "https://example.invalid/portal",
@@ -50,11 +63,13 @@ async function page(t) {
   const api = { snapshot: fixture(), replay: { trace_id: "trace+A", integrity_ok: true,
     report: { summary: "A partial fill was recorded.", outcome: "approved", regime: "bull", reasons: ["trend"] } } };
   window.sessionStorage.setItem("elara_token_mem", "test-token");
+  window.HTMLCanvasElement.prototype.getContext = () => null;
   window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   window.HTMLDialogElement.prototype.close = function () { this.open = false; };
   window.fetch = async (url, opts) => {
     requests.push({ url, opts });
     const data = url === "/api/trading/dashboard" ? api.snapshot : url.endsWith("/replay") ? api.replay :
+      url.startsWith("/api/market/realtime?") ? marketFixture(url) :
       url === "/api/me" ? { role: "user", name: "Test Person" } :
       url === "/api/dashboard/user" ? { trading_metrics: { equity: 25, equity_available: true, equity_history: [] } } : null;
     return { ok: !!data, status: data ? 200 : 503, json: async () => data };
@@ -88,6 +103,7 @@ test("portal shares one authenticated snapshot and renders broker and audit fact
   assert.match(text("#apex-decision-tbody"), /trace\+A\s+order-a/);
   assert.match(text("#apex-decision-tbody"), /72.00%/);
   assert.equal(text("#apex-exchange"), "simulated");
+  assert.equal(text("#apex-decision-tbody td:first-child"), "00:25:00");
   el('[data-bars="24"]').click();
   assert.equal(window.document.querySelectorAll("#apex-market-chart path").length, 48);
   el('[data-series="net_pnl"]').click();
@@ -98,6 +114,70 @@ test("portal shares one authenticated snapshot and renders broker and audit fact
   await tick();
   assert.equal(requests.at(-1).url, "/api/trading/decisions/trace%2BA/replay");
   assert.equal(text("#apex-replay-summary"), "A partial fill was recorded.");
+});
+
+test("terminal shortcuts and commands navigate locally without posting control actions", async t => {
+  const { window, el, requests, text } = await page(t);
+  const input = el("#quick-command");
+  const submit = command => {
+    input.value = command;
+    input.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    assert.equal(input.value, "");
+  };
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { ctrlKey: true, key: "k" }));
+  assert.equal(window.document.activeElement, input);
+  submit(" help ");
+  assert.match(text("#cmd-status"), /MON Monitor.*OPS Operations/);
+  submit("OPS");
+  assert.equal(el("#apex-legacy-workspace").hidden, false);
+  assert.equal(el("#apex-operations").getAttribute("aria-expanded"), "true");
+  submit("MON");
+  assert.equal(el("#apex-legacy-workspace").hidden, true);
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { altKey: true, key: "3" }));
+  assert.equal(window.document.activeElement, el("#apex-table-search"));
+  assert.equal(el('[data-code="LOG"]').getAttribute("aria-pressed"), "true");
+  assert.equal(requests.some(r => r.url.startsWith("/api/control")), false);
+});
+
+test("chart uses the selected opening price and keeps earlier candles for MA20", async t => {
+  const { api, el, window, text, refresh } = await page(t);
+  const chart = el("#apex-market-chart");
+  assert.equal(text("#apex-price-change"), "-1.00 (-20.00%)");
+  assert.equal(chart.querySelectorAll(".volume-bar").length, 26);
+  api.snapshot.history[2].open = 4;
+  api.snapshot.decisions[0].market_timestamp = "2026-01-01T00:24:00Z";
+  await refresh();
+  assert.equal(text("#apex-decision-tbody td:first-child"), "00:24:00");
+  assert.match(el("#apex-decision-tbody td:first-child span").title, /Recorded 2026-01-01T00:25:00Z/);
+  el('[data-bars="24"]').click();
+  assert.equal(text("#apex-price-change"), "0.00 (0.00%)");
+  assert.equal(chart.querySelectorAll(".volume-bar").length, 24);
+  assert.equal(chart.querySelector(".ma-line").getAttribute("points").split(" ").length, 7);
+  chart.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Home" }));
+  assert.equal(text("#apex-market-chart .ma-value"), "MA20 —");
+  chart.dispatchEvent(new window.KeyboardEvent("keydown", { key: "End" }));
+  assert.equal(text("#apex-market-chart .ma-value"), "MA20 4.00");
+});
+
+test("watchlist shows cached trends and requests the selected symbol with portal auth", async t => {
+  const { requests, el, text } = await page(t);
+  const rows = el("#apex-watch").rows;
+  assert.equal(rows.length, 3);
+  assert.equal(rows[0].cells[1].textContent, "102.00");
+  assert.equal(rows[0].querySelector(".apex-delta-up").textContent, "+2.00%");
+  assert.equal(rows[0].querySelector("polyline").getAttribute("points").split(" ").length, 3);
+  assert.equal(rows[1].querySelector(".apex-delta-down").textContent, "-2.00%");
+  assert.equal(rows[2].cells[2].textContent, "—");
+  assert.equal(rows[2].querySelector("svg"), null);
+  assert.match(text("#apex-watch-note"), /1h/);
+  rows[1].querySelector("button").click();
+  await tick();
+  const market = requests.filter(r => r.url.startsWith("/api/market/realtime?"));
+  assert.equal(market.length, 2);
+  assert.equal(market[1].opts.headers.Authorization, "Bearer test-token");
+  assert.equal(new URL(market[1].url, "https://example.invalid").searchParams.get("crypto_symbol"), "BBB/USDT");
+  assert.equal(el("#user-crypto-symbol").innerText, "BBB/USDT");
+  assert.equal(el("#apex-legacy-workspace").hidden, false);
 });
 
 test("audit failure withholds decisions, including after search and refresh", async t => {
