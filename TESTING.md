@@ -41,6 +41,25 @@ npm.cmd --prefix frontend test
 Setelah mengubah TypeScript, jalankan `npm.cmd --prefix frontend run build`,
 ulang tes, lalu sertakan berkas JavaScript hasil kompilasi dalam commit.
 
+### Pratinjau terminal lokal
+
+Jalankan perintah berikut untuk membuat dan membuka pratinjau interaktif.
+
+```powershell
+.venv/Scripts/python.exe scripts/preview_dashboard.py
+Start-Process -FilePath build/preview/index.html
+```
+
+Pratinjau ini hanya bisa dibaca dan berjalan tanpa server atau akun bursa.
+Grafik dan daftar pantauan memakai empat jam data simulasi dengan interval
+satu menit. Pilihan `1d` dan `all` menampilkan seluruh riwayat yang tersedia.
+
+Tekan `Ctrl+K`, ketik `HELP` lalu tekan `Enter` untuk melihat perintah.
+Gunakan `Alt+1` sampai `Alt+6` untuk membuka Monitor (`MON`), Markets (`MKT`),
+Decisions (`LOG`), Orders (`ORD`), System (`SYS`), dan Operations (`OPS`).
+Saat grafik mendapat fokus, gunakan panah kiri dan kanan untuk menelusuri
+data atau `Home` dan `End` untuk melompat ke titik pertama dan terakhir.
+
 ## Pemeriksaan lengkap
 
 Setelah dependensi terpasang, jalankan kompilasi Python, Ruff, pemeriksaan
