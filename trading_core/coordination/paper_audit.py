@@ -47,6 +47,10 @@ class PaperAuditRepository:
         trace_id = str(trace_id or "").strip()
         integrity_ok, integrity_reason = self.ledger.verify_hash_chain()
         records = tuple(self.ledger.read())
+        return self._from_records(trace_id, records, integrity_ok, integrity_reason)
+
+    @staticmethod
+    def _from_records(trace_id, records, integrity_ok, integrity_reason):
         decision_record = next(
             (
                 record
@@ -73,6 +77,20 @@ class PaperAuditRepository:
             )
             return _payload(record) or None
 
+        execution = related("execution")
+        if execution and execution.get("execution_id"):
+            execution = dict(execution)
+            execution["fills"] = []
+            for record in records:
+                if record.get("correlation_id") != execution["execution_id"]:
+                    continue
+                if record.get("event_type") == "paper_fill":
+                    fill = _payload(record)
+                    execution["fills"].append(fill)
+                    execution["status"] = "paper_" + fill["status"]
+                elif record.get("event_type") == "paper_cancel":
+                    execution["status"] = "paper_cancelled"
+
         return PaperDecisionReplay(
             trace_id=trace_id,
             action_id=action_id,
@@ -82,13 +100,14 @@ class PaperAuditRepository:
             decision=decision or None,
             risk=related("risk"),
             governance=related("governance"),
-            execution=related("execution"),
+            execution=execution,
         )
 
     def recent_rows(self, limit: int = 20) -> list[dict[str, object]]:
         """Return the compact shape consumed by the primary decision table."""
         limit = max(1, int(limit))
         records = tuple(self.ledger.read())
+        integrity = self.ledger.verify_hash_chain()
         rows: list[dict[str, object]] = []
         seen: set[str] = set()
         for record in reversed(records):
@@ -99,7 +118,7 @@ class PaperAuditRepository:
             if not trace_id or trace_id in seen:
                 continue
             seen.add(trace_id)
-            replay = self.replay(trace_id)
+            replay = self._from_records(trace_id, records, *integrity)
             reasons = tuple(payload.get("reasons") or ())
             receipt_status = str((replay.execution or {}).get("status") or "")
             reason_text = "; ".join(str(reason) for reason in reasons[:3]) or "-"

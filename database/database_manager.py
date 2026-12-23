@@ -2273,17 +2273,16 @@ class DatabaseManager:
                 rows = (
                     Trade.query
                     .filter(Trade.exchange_order_id.isnot(None))
-                    .filter(Trade.exchange_order_status.isnot(None))
+                    .filter(db.func.lower(db.func.trim(Trade.exchange_order_status)).in_(open_states))
+                    .order_by(Trade.exchange_order_last_sync.asc().nulls_first(), Trade.id)
                     .limit(max(1, int(limit)))
                     .all()
                 )
                 out = []
                 for row in rows:
-                    status = str(row.exchange_order_status or "").strip().lower()
-                    if status in open_states:
-                        item = row.to_dict()
-                        item["trade_id"] = row.id
-                        out.append(item)
+                    item = row.to_dict()
+                    item["trade_id"] = row.id
+                    out.append(item)
                 return out
             except Exception as e:
                 log.error(f"get_trades_with_open_exchange_orders failed: {e}")

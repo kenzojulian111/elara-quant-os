@@ -63,12 +63,21 @@ class DataFrameReplayEngine(MarketReplayEngine):
 
 
 class CSVReplayEngine(MarketReplayEngine):
-    def __init__(self, path: str, symbol: str):
+    def __init__(self, path: str, symbol: str, *, strict: bool = False):
         self.path = str(path or "").strip()
         self.symbol = str(symbol or "").strip().upper() or "BTC"
+        self.strict = strict
 
     def _row_to_state(self, row: Dict[str, str], fallback_ts: datetime) -> MarketState:
-        ts = _parse_timestamp(row.get("timestamp") or row.get("date"), fallback_ts)
+        raw_ts = row.get("timestamp") or row.get("date")
+        if self.strict:
+            ts = datetime.fromisoformat(str(raw_ts).replace("Z", "+00:00"))
+            if str(row.get("symbol") or self.symbol).strip().upper() != self.symbol:
+                raise ValueError("unexpected CSV symbol")
+            for key in ("open", "high", "low", "close", "volume"):
+                float(row.get(key) or "")  # No silent defaults for executable replay.
+        else:
+            ts = _parse_timestamp(raw_ts, fallback_ts)
         return MarketState(
             ts=ts,
             symbol=self.symbol,
@@ -93,7 +102,10 @@ class CSVReplayEngine(MarketReplayEngine):
             reader = csv.DictReader(handle)
             for raw in reader:
                 row = {k.lower(): v for k, v in (raw or {}).items() if k}
-                yield self._row_to_state(row, fallback_ts)
+                try:
+                    yield self._row_to_state(row, fallback_ts)
+                except ValueError as exc:
+                    raise ValueError(f"invalid market data at CSV line {reader.line_num}: {exc}") from exc
 
 
 def load_replay(source: str, symbol: str) -> MarketReplayEngine:

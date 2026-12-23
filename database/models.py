@@ -179,6 +179,9 @@ class FocusSession(db.Model):
 class Trade(db.Model):
     __tablename__ = "trades"
 
+    def to_dict(self):
+        return {column.name: getattr(self, column.name) for column in self.__table__.columns}
+
     id = db.Column(db.Integer, primary_key=True)
     symbol = db.Column(db.String(32), nullable=False, index=True)
     strategy = db.Column(db.String(50), nullable=True)

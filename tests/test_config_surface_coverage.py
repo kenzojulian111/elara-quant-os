@@ -17,14 +17,12 @@ class ConfigSurfaceCoverageTests(unittest.TestCase):
         pattern = re.compile(r"Config\.([A-Z][A-Z_]*)")
         keys = set()
 
-        for path in root.rglob("*.py"):
-            if "__pycache__" in path.parts:
-                continue
-            try:
-                text = path.read_text(encoding="utf-8", errors="ignore")
-            except Exception:
-                continue
-            keys.update(pattern.findall(text))
+        for directory, subdirs, files in os.walk(root):
+            subdirs[:] = [name for name in subdirs if name not in {"__pycache__", ".venv", "venv", ".git"}]
+            for filename in files:
+                if filename.endswith(".py"):
+                    text = (Path(directory) / filename).read_text(encoding="utf-8", errors="ignore")
+                    keys.update(pattern.findall(text))
 
         missing = []
         for key in sorted(keys):

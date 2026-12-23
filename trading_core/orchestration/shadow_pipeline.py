@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from hashlib import sha256
 from typing import Dict, List
 
@@ -114,7 +114,7 @@ class ShadowTradingPipeline:
         )
         runtime_assessment = assess_runtime_mode(
             dependency_states=governance_context.dependency_states,
-            metrics=health_snapshot(),
+            metrics=self._runtime_metrics(),
             system_health_score=system_health_score,
         )
         runtime_reasons = self._merge_reasons(
@@ -335,10 +335,15 @@ class ShadowTradingPipeline:
                 self.decision_core.to_decision_record(envelope, context),
             )
             if envelope.risk is not None:
-                self.ledger.append_dataclass(RISK_EVENT, envelope.risk)
-            self.ledger.append_dataclass(GOVERNANCE_EVENT, governance)
+                self.ledger.append(RISK_EVENT, asdict(envelope.risk), trace_id=envelope.trace_id)
+            self.ledger.append(GOVERNANCE_EVENT, asdict(governance), trace_id=envelope.trace_id)
 
             if envelope.status == "exit_requested" and position.direction and governance.approved:
+                exit_receipt = self._submit_exit(state, position, envelope, context)
+                if exit_receipt is not None:
+                    # Resting orders do not close inventory until the broker fills them.
+                    receipts.append(exit_receipt)
+                    continue
                 self._record_trade_outcome(
                     allocation.strategy_id,
                     position,
@@ -369,6 +374,8 @@ class ShadowTradingPipeline:
 
             receipt = self.execution.execute(envelope.execution_plan, context)
             receipts.append(receipt)
+            if receipt.status not in {"shadowed", "filled", "paper_filled"}:
+                continue
             self.positions[allocation.strategy_id] = PositionState(
                 direction=envelope.execution_plan.direction,
                 entry_price=envelope.execution_plan.entry_price,
@@ -378,6 +385,13 @@ class ShadowTradingPipeline:
             )
 
         return receipts
+
+    def _runtime_metrics(self):
+        return health_snapshot()
+
+    def _submit_exit(self, state, position, envelope, context) -> ExecutionReceipt | None:
+        """Shadow exits settle immediately. A broker can submit a resting exit instead."""
+        return None
 
     def _get_strategy(self, strategy_id: str) -> Strategy | None:
         if strategy_id in self.strategies:
@@ -405,7 +419,7 @@ class ShadowTradingPipeline:
         return position, None, None
 
     def _decision_key(self, state: MarketState, strategy_id: str, action: str) -> str:
-        return f"{strategy_id}:{state.ts.isoformat()}:{action}"
+        return f"{state.symbol}:{strategy_id}:{state.ts.isoformat()}:{action}"
 
     def _execution_id(self, state: MarketState, strategy_id: str, action: str) -> str:
         key = self._decision_key(state, strategy_id, action)

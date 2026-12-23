@@ -62,6 +62,7 @@ class PaperPipelineTests(unittest.TestCase):
             pipeline = PaperTradingPipeline(
                 _Portfolio(profile),
                 PaperPipelineConfig(
+                    historical_replay=True,
                     ledger_path=os.path.join(tmpdir, "ledger.jsonl"),
                     paper_state_path=os.path.join(tmpdir, "state.json"),
                 ),
@@ -73,7 +74,8 @@ class PaperPipelineTests(unittest.TestCase):
             rows = PaperAuditRepository(pipeline.ledger).recent_rows()
 
         self.assertEqual(1, len(receipts))
-        self.assertEqual("paper_filled", receipts[0].status)
+        self.assertEqual("paper_open", receipts[0].status)
+        self.assertIsNone(pipeline.positions[profile.strategy_id].direction)
         self.assertTrue(receipts[0].execution_id.startswith("paper-"))
         self.assertIn("market_data", [event["event_type"] for event in events])
         self.assertIn("decision", [event["event_type"] for event in events])

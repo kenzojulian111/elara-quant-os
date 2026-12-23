@@ -152,6 +152,7 @@ class TradingDecisionGovernorTests(unittest.TestCase):
         self.assertIn("exit_actions_allowed_in_any_mode", decision.reasons)
         self.assertEqual("safe", decision.runtime_mode)
 
+    @patch("trading_core.orchestration.shadow_pipeline.health_snapshot", new=lambda: {})
     def test_shadow_pipeline_blocks_entry_when_governor_turns_yellow(self):
         profile = StrategyProfile(strategy_id="trend_following_v1", name="Trend", tags={"trend"})
         portfolio = _FakePortfolioBrain(profile)
@@ -225,6 +226,7 @@ class TradingDecisionGovernorTests(unittest.TestCase):
         self.assertEqual([], receipts)
         self.assertIsNone(pipeline.positions[profile.strategy_id].direction)
 
+    @patch("trading_core.orchestration.shadow_pipeline.health_snapshot", new=lambda: {})
     def test_shadow_pipeline_does_not_execute_when_portfolio_reasoning_vetoes_strategy(self):
         profile = StrategyProfile(strategy_id="trend_following_v1", name="Trend", tags={"trend"})
         portfolio = _ContradictoryPortfolioBrain(profile)

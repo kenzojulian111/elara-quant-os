@@ -2,6 +2,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from datetime import datetime, timezone
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -125,6 +126,7 @@ class TradingObjectiveEngineTests(unittest.TestCase):
         self.assertTrue(bias.block_new_entries)
         self.assertIn("objective_preserve_capital_confidence_floor=0.80", bias.reasons)
 
+    @patch("trading_core.orchestration.shadow_pipeline.health_snapshot", new=lambda: {})
     def test_shadow_pipeline_uses_objective_profile_before_entry(self):
         profile = StrategyProfile("trend_following_v1", "Trend", tags={"trend"})
         brain = _ObjectiveTestPortfolioBrain(

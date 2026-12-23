@@ -820,6 +820,9 @@ def _build_config_values() -> dict[str, Any]:
     values["WEB_CSRF_PROTECT"] = bool(values.get("WEB_CSRF_PROTECT", True))
     values["WEB_SECURITY_HEADERS"] = bool(values.get("WEB_SECURITY_HEADERS", True))
     values["WEB_FORCE_HTTPS"] = bool(values.get("WEB_FORCE_HTTPS", False))
+    values.setdefault("WEB_REVERSE_PROXY_ENABLED", False)
+    values.setdefault("WEBHOOK_CLIENT_IP_MAX_LEN", 128)
+    values.setdefault("LLM_AGENT_ORCHESTRATOR_ENABLED", False)
     values["WEB_REVERSE_PROXY_HOPS"] = int(values.get("WEB_REVERSE_PROXY_HOPS", 1) or 1)
     values["WEB_MAX_CONTENT_LENGTH_BYTES"] = int(
         values.get("WEB_MAX_CONTENT_LENGTH_BYTES", 1024 * 1024) or 1024 * 1024

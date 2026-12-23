@@ -2,6 +2,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from datetime import datetime, timezone
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -117,6 +118,7 @@ class TradingTemporalReasonerTests(unittest.TestCase):
         self.assertTrue(bias.block_new_entries)
         self.assertIn("temporal_loss_streak_block=3", bias.reasons)
 
+    @patch("trading_core.orchestration.shadow_pipeline.health_snapshot", new=lambda: {})
     def test_shadow_pipeline_uses_temporal_memory_before_allowing_entry(self):
         profile = StrategyProfile("trend_following_v1", "Trend", tags={"trend"})
         brain = _TemporalTestPortfolioBrain(

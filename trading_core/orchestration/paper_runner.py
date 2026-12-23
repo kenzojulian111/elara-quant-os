@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from math import isfinite
 from typing import Iterable
 
 from trading_core.data_contracts import MarketState, StrategyProfile
@@ -16,6 +17,7 @@ class PaperRunReport:
     processed_states: int
     receipts: tuple[ExecutionReceipt, ...]
     rejected_states: tuple[str, ...] = ()
+    fills: tuple[dict, ...] = ()
 
     @property
     def ok(self) -> bool:
@@ -26,18 +28,22 @@ class PaperMarketDataValidator:
     """Small, deterministic ingress guard for the MVP paper runner."""
 
     def __init__(self, *, max_gap_sec: float = 900.0):
-        self.max_gap_sec = max(1.0, float(max_gap_sec))
+        self.max_gap_sec = float(max_gap_sec)
+        if not isfinite(self.max_gap_sec) or self.max_gap_sec <= 0:
+            raise ValueError("invalid paper gap limit")
         self._last_timestamp: datetime | None = None
 
     def validate(self, state: MarketState) -> str | None:
         values = (state.open, state.high, state.low, state.close, state.volume)
         if not str(state.symbol or "").strip():
             return "market_symbol_missing"
+        if not all(isfinite(value) for value in values):
+            return "market_value_non_finite"
         if any(float(value) < 0 for value in values):
             return "market_value_negative"
-        if float(state.close) <= 0 or float(state.high) < float(state.low):
+        if state.low <= 0 or not all(state.low <= v <= state.high for v in (state.open, state.close)):
             return "market_ohlcv_invalid"
-        if not isinstance(state.ts, datetime) or state.ts.tzinfo is None:
+        if not isinstance(state.ts, datetime) or state.ts.utcoffset() is None:
             return "market_timestamp_not_timezone_aware"
         if self._last_timestamp is not None:
             gap = (state.ts - self._last_timestamp).total_seconds()
@@ -55,6 +61,9 @@ class PaperTradingRunner:
     def __init__(self, pipeline: PaperTradingPipeline, *, max_market_gap_sec: float = 900.0):
         self.pipeline = pipeline
         self.validator = PaperMarketDataValidator(max_gap_sec=max_market_gap_sec)
+        previous = pipeline.broker.snapshot()["timestamps"].get(pipeline.symbol)
+        if previous:
+            self.validator._last_timestamp = datetime.fromisoformat(previous)
 
     @classmethod
     def with_trend_strategy(
@@ -77,15 +86,25 @@ class PaperTradingRunner:
             max_market_gap_sec=max_market_gap_sec,
         )
 
+    def process_market(self, state: MarketState, *, allow_entries: bool = True) -> list[ExecutionReceipt]:
+        if state.symbol != self.pipeline.symbol:
+            raise ValueError("unexpected paper symbol")
+        rejection = self.validator.validate(state)
+        if rejection:
+            raise ValueError(rejection)
+        return self.pipeline.process_state(state, operator_allows_trading=allow_entries)
+
     def run(self, states: Iterable[MarketState]) -> PaperRunReport:
         receipts: list[ExecutionReceipt] = []
+        fills = []
         rejected: list[str] = []
         processed = 0
         for state in states:
-            rejection = self.validator.validate(state)
-            if rejection:
-                rejected.append(f"{state.symbol}:{state.ts.isoformat()}:{rejection}")
-                continue
+            try:
+                receipts.extend(self.process_market(state))
+            except ValueError as exc:
+                rejected.append(f"{state.symbol}:{state.ts}:{exc}")
+                break
             processed += 1
-            receipts.extend(self.pipeline.process_state(state))
-        return PaperRunReport(processed, tuple(receipts), tuple(rejected))
+            fills.extend(self.pipeline.last_fills)
+        return PaperRunReport(processed, tuple(receipts), tuple(rejected), tuple(fills))

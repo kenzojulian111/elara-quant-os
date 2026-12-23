@@ -8,6 +8,7 @@ import asyncio
 import signal
 import sys
 import logging
+from pathlib import Path
 import json
 import time
 from logging.handlers import RotatingFileHandler
@@ -207,6 +208,19 @@ def _maybe_run_alembic_upgrade():
 
 def _collect_trading_config_errors(cfg: TradingConfig) -> list:
     errors = []
+    feed = getattr(cfg, "PAPER_FEED", "off")
+    if feed not in {"off", "csv", "public"}:
+        errors.append("PAPER_FEED must be off, csv or public")
+    if feed != "off" and cfg.MODE.lower() != "paper":
+        errors.append("PAPER_FEED requires paper mode")
+    if feed == "csv" and not (Path(cfg.BASE_DIR) / cfg.PAPER_CSV_PATH).is_file():
+        errors.append("PAPER_CSV_PATH must refer to a readable file")
+    if feed == "csv" and (Path(cfg.BASE_DIR) / cfg.PAPER_CSV_PATH).resolve() in {
+        (Path(cfg.BASE_DIR) / p).resolve() for p in (cfg.PAPER_LEDGER_PATH, cfg.PAPER_ACCOUNT_PATH)
+    }:
+        errors.append("use separate CSV, ledger and paper account files")
+    if getattr(cfg, "PAPER_STRATEGY_ENABLED", False) and feed == "off":
+        errors.append("paper automation requires a market feed")
     try:
         errors.extend(cfg.validate_runtime_schema())
     except Exception as e:
@@ -506,7 +520,7 @@ async def _command_consumer_loop(stop_event, command_path, redis_client, redis_p
     poll_sec = max(0.1, float(getattr(Config, "TRADING_COMMAND_POLL_SEC", 0.5) or 0.5))
     while not stop_event.is_set():
         try:
-            commands = _pop_commands(command_path, redis_client, redis_prefix)
+            commands = await asyncio.to_thread(_pop_commands, command_path, redis_client, redis_prefix)
             for command in commands:
                 cmd = str(command.get("cmd") or "").strip().lower()
                 try:
@@ -623,6 +637,7 @@ async def _core_heartbeat_watchdog(stop_event, redis_client, redis_prefix, base_
     start_ts = time.time()
     last_seen = 0.0
     active_issue_reason = ""
+    control = getattr(bot, "process_watchdog_command", bot.process_command)
     log.info(
         f"Core heartbeat watchdog enabled (stale>{stale_sec}s, grace={grace_sec}s, key='{heartbeat_key}')."
     )
@@ -648,7 +663,9 @@ async def _core_heartbeat_watchdog(stop_event, redis_client, redis_prefix, base_
 
         control_state = str(getattr(bot, "_control_state", "") or "")
         control_reason = str(getattr(bot, "_control_reason", "") or "")
-        watchdog_owned_block = control_state == "blocked" and control_reason.startswith("core_heartbeat_")
+        watchdog_owned_block = control_state == "blocked" and getattr(
+            bot, "_watchdog_block", control_reason.startswith("core_heartbeat_")
+        )
 
         if issue_reason:
             if issue_reason != active_issue_reason:
@@ -662,11 +679,11 @@ async def _core_heartbeat_watchdog(stop_event, redis_client, redis_prefix, base_
                     log.error("%s Blocking new entries; trader stays alive for protective exits.", issue_text)
             if control_state != "blocked" or watchdog_owned_block:
                 if control_state != "blocked" or control_reason != issue_reason:
-                    await bot.process_command({"cmd": "block", "reason": issue_reason})
+                    await control({"cmd": "block", "reason": issue_reason})
             active_issue_reason = issue_reason
         elif active_issue_reason:
             if watchdog_owned_block:
-                await bot.process_command({"cmd": "resume", "reason": "core_heartbeat_recovered"})
+                await control({"cmd": "resume", "reason": "core_heartbeat_recovered"})
                 log.info("Core heartbeat recovered. Resuming trader entry flow.")
             else:
                 log.info("Core heartbeat recovered. Preserving existing trader control state.")
@@ -727,146 +744,92 @@ async def main():
     )
     bot = TradingBot(cfg, dbm, life_manager=life, status_path=status_path, redis_client=redis_client)
 
-    stop_event = asyncio.Event()
-    ipc_server = None
-    signal_bridge_task = None
-    command_consumer_task = None
-    if redis_client:
-        signal_bridge_task = asyncio.create_task(
-            _trade_signal_bridge(stop_event, redis_client, redis_prefix, command_path)
-        )
-    heartbeat_task = asyncio.create_task(
-        _core_heartbeat_watchdog(
-            stop_event=stop_event,
-            redis_client=redis_client,
-            redis_prefix=redis_prefix,
-            base_dir=cfg.BASE_DIR,
-            bot=bot,
-        )
-    )
-
-    if bool(getattr(Config, "TRADING_IPC_ENABLED", True)):
-        try:
-            ipc_port = int(getattr(Config, "TRADING_IPC_PORT", 8768))
-        except Exception:
-            ipc_port = 8768
-        ipc_host = getattr(Config, "TRADING_IPC_HOST", "127.0.0.1")
-        ipc_server = SimpleIPCServer(ipc_host, ipc_port, status_path, command_path)
-        ipc_server.start(redis_client=redis_client, redis_prefix=redis_prefix)
-        log.info(f"IPC server listening on http://{ipc_host}:{ipc_port}")
-    else:
-        log.info("Trader IPC server disabled (TRADING_IPC_ENABLED=0).")
-
-    command_consumer_task = asyncio.create_task(
-        _command_consumer_loop(
-            stop_event=stop_event,
-            command_path=command_path,
-            redis_client=redis_client,
-            redis_prefix=redis_prefix,
-            bot=bot,
-        )
-    )
-
-    def _handle_sig(*_):
-        log.info("Signal received, stopping bot...")
-        stop_event.set()
-
-    for s in (signal.SIGINT, signal.SIGTERM):
-        try:
-            asyncio.get_running_loop().add_signal_handler(s, _handle_sig)
-        except (NotImplementedError, RuntimeError, ValueError) as e:
-            log.debug(f"Signal handler not supported on this platform ({s}): {e}")
-
-    # Setup bot
-    ok = await bot.setup()
-    if not ok:
-        log.error("Bot setup failed.")
+    if not await bot.setup():
         err_text = getattr(bot, "last_setup_error", "") or "exchange/data setup failed"
         _write_setup_failure_status(status_path, redis_client, redis_prefix, err_text)
-        try:
-            await bot.connector.close_connection()
-        except Exception:
-            pass
-        try:
-            if ipc_server:
-                ipc_server.stop()
-        except Exception:
-            pass
-        if signal_bridge_task:
-            signal_bridge_task.cancel()
-            try:
-                await signal_bridge_task
-            except asyncio.CancelledError:
-                pass
-            except Exception:
-                pass
-        if command_consumer_task:
-            command_consumer_task.cancel()
-            try:
-                await command_consumer_task
-            except asyncio.CancelledError:
-                pass
-            except Exception:
-                pass
-        if heartbeat_task:
-            heartbeat_task.cancel()
-            try:
-                await heartbeat_task
-            except asyncio.CancelledError:
-                pass
-            except Exception:
-                pass
+        await bot.connector.close_connection()
         return
 
-    runner = asyncio.create_task(bot.run_live())
-    stop_waiter = asyncio.create_task(stop_event.wait())
+    await _run_ready_trader(bot, cfg, status_path, command_path, redis_client, redis_prefix)
 
-    # Stop when OS signal arrives OR bot loop exits itself.
-    _, pending = await asyncio.wait(
-        [runner, stop_waiter],
-        return_when=asyncio.FIRST_COMPLETED
-    )
-    for task in pending:
-        task.cancel()
+
+async def _run_paper_feed(stop_event, bot, cfg):
+    if cfg.MODE.lower() != "paper":
+        raise ValueError("paper feed disabled outside paper mode")
+    if cfg.PAPER_FEED == "public":
+        from skills.advanced.trading.paper_feed import run_public_feed
+
+        await run_public_feed(stop_event, bot, cfg)
+        return
+    if cfg.PAPER_FEED != "csv":
+        raise ValueError("unknown paper feed")
+    from trading_core.market.replay_engine import CSVReplayEngine
+
+    source = Path(cfg.BASE_DIR) / cfg.PAPER_CSV_PATH
+    count = 0
+    for state in CSVReplayEngine(str(source), cfg.PAPER_SYMBOL, strict=True):
+        if stop_event.is_set():
+            return
+        await bot.process_market(state)
+        count += 1
+    if not count:
+        raise ValueError("empty paper CSV")
+    log.info("Paper replay completed (%s candles)", count)
+
+
+async def _run_ready_trader(bot, cfg, status_path, command_path, redis_client, redis_prefix):
+    """Start consumers only after setup. A failed worker must never leave an unsupervised trader."""
+    stop_event = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    signals = []
+    ipc_server = None
+    tasks = []
     try:
-        await bot.shutdown()
-    except Exception as e:
-        log.error(f"Error during shutdown: {e}")
-    if not runner.done():
-        runner.cancel()
-    try:
-        await runner
-    except Exception as e:
-        log.warning(f"Runner task cancelled/failed during shutdown: {e}")
-    try:
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            try:
+                loop.add_signal_handler(sig, stop_event.set)
+                signals.append(sig)
+            except (NotImplementedError, RuntimeError, ValueError):
+                pass  # Windows uses asyncio.run's cancellation handler.
+        if bool(getattr(Config, "TRADING_IPC_ENABLED", True)):
+            ipc_server = SimpleIPCServer(
+                getattr(Config, "TRADING_IPC_HOST", "127.0.0.1"), int(getattr(Config, "TRADING_IPC_PORT", 8768)),
+                status_path, command_path,
+            )
+            ipc_server.start(redis_client=redis_client, redis_prefix=redis_prefix)
+        tasks.append(asyncio.create_task(bot.run_live()))
+        tasks.append(asyncio.create_task(stop_event.wait()))
+        if redis_client:
+            tasks.append(asyncio.create_task(_trade_signal_bridge(stop_event, redis_client, redis_prefix, command_path)))
+        tasks.append(asyncio.create_task(_command_consumer_loop(
+            stop_event, command_path, redis_client, redis_prefix, bot,
+        )))
+        if bool(getattr(Config, "TRADER_REQUIRE_CORE_HEARTBEAT", False)):
+            tasks.append(asyncio.create_task(_core_heartbeat_watchdog(
+                stop_event, redis_client, redis_prefix, cfg.BASE_DIR, bot,
+            )))
+        if cfg.PAPER_FEED != "off":
+            tasks.append(asyncio.create_task(_run_paper_feed(stop_event, bot, cfg)))
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for task in done:
+            task.result()
+    except Exception as exc:
+        log.error("Trader worker failed (%s), blocking new orders", type(exc).__name__)
+        await bot.process_command({"cmd": "block", "reason": "trader_worker_failed"})
+        raise
+    finally:
+        stop_event.set()
         if ipc_server:
-            ipc_server.stop()
-    except Exception as e:
-        log.warning(f"IPC server stop failed: {e}")
-    if signal_bridge_task:
-        signal_bridge_task.cancel()
-        try:
-            await signal_bridge_task
-        except asyncio.CancelledError:
-            pass
-        except Exception:
-            pass
-    if command_consumer_task:
-        command_consumer_task.cancel()
-        try:
-            await command_consumer_task
-        except asyncio.CancelledError:
-            pass
-        except Exception:
-            pass
-    if heartbeat_task:
-        heartbeat_task.cancel()
-        try:
-            await heartbeat_task
-        except asyncio.CancelledError:
-            pass
-        except Exception:
-            pass
+            try:
+                ipc_server.stop()
+            except Exception as exc:
+                log.warning("IPC shutdown failed (%s)", type(exc).__name__)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        for sig in signals:
+            loop.remove_signal_handler(sig)
+        await bot.shutdown()
 
 
 if __name__ == "__main__":

@@ -91,11 +91,20 @@ class _DummyDB:
 class _FakeExchange:
     def __init__(self):
         self.orders = []
-        self.markets = {}
+        self.markets = {"BTC/USDT": {"spot": True, "precision": {"amount": 5, "price": 2}}}
 
-    async def create_limit_order(self, symbol, side, amount, price):
+    async def load_markets(self):
+        return self.markets
+
+    async def fetch_balance(self):
+        return {"free": {"USDT": 10000}}
+
+    async def close(self):
+        pass
+
+    async def create_limit_order(self, symbol, side, amount, price, params):
         self.orders.append((symbol, side, amount, price))
-        return {"id": f"oid-{len(self.orders)}", "status": "open"}
+        return {"id": f"oid-{len(self.orders)}", "status": "open", "clientOrderId": params["clientOrderId"]}
 
 
 class TradingBotDaemonCompatTests(unittest.IsolatedAsyncioTestCase):
@@ -111,6 +120,7 @@ class TradingBotDaemonCompatTests(unittest.IsolatedAsyncioTestCase):
         cfg.MODE = "paper"
 
         with tempfile.TemporaryDirectory(prefix="elara_bot_status_") as tmpdir:
+            cfg.BASE_DIR = tmpdir
             status_path = os.path.join(tmpdir, "trading_status.json")
             bot = TradingBot(cfg, _DummyDB(), status_path=status_path, redis_client=None)
             bot._status_interval_sec = 0.05
@@ -156,6 +166,7 @@ class TradingBotDaemonCompatTests(unittest.IsolatedAsyncioTestCase):
         cfg.MODE = "paper"
 
         with tempfile.TemporaryDirectory(prefix="elara_bot_command_status_") as tmpdir:
+            cfg.BASE_DIR = tmpdir
             status_path = os.path.join(tmpdir, "trading_status.json")
             bot = TradingBot(cfg, _DummyDB(), status_path=status_path, redis_client=None)
 
@@ -179,14 +190,15 @@ class TradingBotDaemonCompatTests(unittest.IsolatedAsyncioTestCase):
     async def test_limit_order_command_is_idempotent_by_execution_id(self):
         cfg = TradingConfig()
         cfg.MODE = "live"
+        cfg.API_KEY = cfg.API_SECRET = "dummy"
 
         with tempfile.TemporaryDirectory(prefix="elara_bot_limit_order_") as tmpdir:
             status_path = os.path.join(tmpdir, "trading_status.json")
             db = _DummyDB()
             bot = TradingBot(cfg, db, status_path=status_path, redis_client=None)
             fake_exchange = _FakeExchange()
-            bot.connector.async_exchange = fake_exchange
-            bot.simulation_fallback = False
+            bot.connector._new_client = lambda: fake_exchange
+            self.assertTrue(await bot.setup())
 
             command = {
                 "cmd": "limit_order",
@@ -210,15 +222,17 @@ class TradingBotDaemonCompatTests(unittest.IsolatedAsyncioTestCase):
         cfg.MODE = "paper"
 
         with tempfile.TemporaryDirectory(prefix="elara_bot_limit_order_ids_") as tmpdir:
+            cfg.BASE_DIR = tmpdir
             status_path = os.path.join(tmpdir, "trading_status.json")
             db = _DummyDB()
             bot = TradingBot(cfg, db, status_path=status_path, redis_client=None)
+            self.assertTrue(await bot.setup())
 
             command = {
                 "cmd": "limit_order",
-                "symbol": "ETH/USDT",
-                "side": "sell",
-                "amount": "0.2",
+                "symbol": "BTC/USDT",
+                "side": "buy",
+                "amount": "0.01",
                 "price": "3100",
             }
 
@@ -229,7 +243,7 @@ class TradingBotDaemonCompatTests(unittest.IsolatedAsyncioTestCase):
             claim = next(iter(db.execution_claims.values()))
             self.assertTrue(claim["execution_id"].startswith("exec-"))
             self.assertTrue(claim["client_order_id"].startswith("elara-"))
-            self.assertEqual(db.execution_statuses[-1]["status"], "simulated")
+            self.assertEqual(db.execution_statuses[-1]["status"], "open")
 
 
 if __name__ == "__main__":
