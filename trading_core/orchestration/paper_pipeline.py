@@ -131,10 +131,16 @@ class PaperTradingPipeline(ShadowTradingPipeline):
                 "net_pnl": account["equity"] - account["initial_cash"],
             }, source=self.config.source)
 
+    def _record_cancellations(self, orders, account=None):
+        for order in orders:
+            if account is not None:
+                order = account["orders"][order["execution_id"]]
+            if order["status"] == "cancelled":
+                self.ledger.append("paper_cancel", order, correlation_id=order["execution_id"], source=self.config.source)
+
     def cancel_all(self):
         cancelled = self.broker.cancel_all()
-        for order in cancelled:
-            self.ledger.append("paper_cancel", order, correlation_id=order["execution_id"], source=self.config.source)
+        self._record_cancellations(cancelled)
         return cancelled
 
     def submit_manual(self, command):
@@ -166,12 +172,17 @@ class PaperTradingPipeline(ShadowTradingPipeline):
             return []
         if not isfinite(current_drawdown_pct):
             raise ValueError("invalid drawdown")
-        if not operator_allows_trading or max(current_drawdown_pct, _drawdown(previous)) >= self.config.max_drawdown_pct:
-            if _resting(previous):
-                self.cancel_all()
+        resting = _resting(previous)
+        if resting and (
+            not operator_allows_trading or max(current_drawdown_pct, _drawdown(previous)) >= self.config.max_drawdown_pct
+        ):
+            self.cancel_all()
+            resting = []
         self.last_fills = self.broker.on_market(state)
-        self.record_fills(self.last_fills)
         account = self.broker.snapshot()
+        # Protection can cancel an entry even without fill volume or a strategy run.
+        self._record_cancellations(resting, account)
+        self.record_fills(self.last_fills)
         self.record_mark(account)
         position = account["positions"].get(state.symbol)
         before = previous["positions"].get(state.symbol)
@@ -199,13 +210,8 @@ class PaperTradingPipeline(ShadowTradingPipeline):
             operator_allows_trading=operator_allows_trading and not pending and not (before and not position),
             **kwargs,
         )
+        if receipts and pending:
+            self._record_cancellations(pending, self.broker.snapshot())
         for receipt in receipts:
             self.ledger.append_dataclass(EXECUTION_EVENT, receipt)
-        # Protective fills and strategy exits can cancel a partially filled order.
-        if _resting(previous):
-            after = self.broker.snapshot() if receipts else account
-            for order in _resting(previous):
-                updated = after["orders"][order["execution_id"]]
-                if updated["status"] == "cancelled":
-                    self.ledger.append("paper_cancel", updated, correlation_id=order["execution_id"], source=self.config.source)
         return receipts
