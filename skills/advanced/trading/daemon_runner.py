@@ -183,6 +183,10 @@ def _write_startup_status(status_path, redis_client, redis_prefix, stage: str = 
     _write_status_payload(status_path, redis_client, redis_prefix, payload)
 
 
+class TraderStartupError(RuntimeError):
+    """An unmet startup requirement that must fail the trader process."""
+
+
 def _maybe_run_alembic_upgrade():
     if not bool(getattr(Config, "DB_USE_ALEMBIC", False)):
         return
@@ -190,20 +194,16 @@ def _maybe_run_alembic_upgrade():
         return
 
     cfg_path = str(getattr(Config, "DB_ALEMBIC_CONFIG", "") or "").strip()
-    if not cfg_path or not os.path.exists(cfg_path):
-        log.warning("DB_ALEMBIC_AUTO_UPGRADE aktif tapi alembic config tidak ditemukan.")
-        return
+    if not cfg_path or not os.path.isfile(cfg_path):
+        raise FileNotFoundError("DB_ALEMBIC_CONFIG")
 
-    try:
-        from alembic.config import Config as AlembicConfig
-        from alembic import command as alembic_command
+    from alembic.config import Config as AlembicConfig
+    from alembic import command as alembic_command
 
-        alembic_cfg = AlembicConfig(cfg_path)
-        alembic_cfg.set_main_option("sqlalchemy.url", str(getattr(Config, "SQLALCHEMY_DATABASE_URI", "")))
-        alembic_command.upgrade(alembic_cfg, "head")
-        log.info("Alembic upgrade head completed for trader daemon.")
-    except Exception as e:
-        log.error(f"Alembic upgrade failed: {e}")
+    alembic_cfg = AlembicConfig(cfg_path)
+    alembic_cfg.set_main_option("sqlalchemy.url", str(getattr(Config, "SQLALCHEMY_DATABASE_URI", "")))
+    alembic_command.upgrade(alembic_cfg, "head")
+    log.info("Alembic upgrade head completed for trader daemon.")
 
 
 def _collect_trading_config_errors(cfg: TradingConfig) -> list:
@@ -713,33 +713,30 @@ async def main():
         os.path.join(cfg.BASE_DIR, "runtime", "trading_command.json")
     redis_client = await asyncio.to_thread(get_redis)
     redis_prefix = getattr(Config, "REDIS_PREFIX", "elara:")
+
+    async def abort_startup(reason: str):
+        await run_blocking_io(_write_setup_failure_status, status_path, redis_client, redis_prefix, reason)
+        raise TraderStartupError(reason) from None
+
     if bool(getattr(Config, "REDIS_EVENT_BUS_REQUIRED", False)):
         if not redis_client:
-            log.critical("Redis event bus diwajibkan, tetapi koneksi Redis gagal.")
-            return
+            await abort_startup("Required Redis event bus unavailable")
         readiness = await asyncio.to_thread(
             redis_readiness_probe, redis_client, redis_prefix=str(redis_prefix or "elara:")
         )
         if not bool(readiness.get("ok")):
-            log.critical("Redis event bus readiness failed: %s", readiness)
-            return
+            await abort_startup("Redis event bus readiness failed")
 
     cfg_errors = await asyncio.to_thread(_collect_trading_config_errors, cfg)
     if cfg_errors:
-        for err in cfg_errors:
-            log.critical(f"Invalid trading config: {err}")
-        await run_blocking_io(
-            _write_setup_failure_status,
-            status_path,
-            redis_client,
-            redis_prefix,
-            f"invalid trading config: {' | '.join(cfg_errors[:3])}",
-        )
-        return
+        await abort_startup(f"invalid trading config: {' | '.join(cfg_errors[:3])}")
 
     await run_blocking_io(_write_startup_status, status_path, redis_client, redis_prefix, stage="booting")
 
-    await run_blocking_io(_maybe_run_alembic_upgrade)
+    try:
+        await run_blocking_io(_maybe_run_alembic_upgrade)
+    except Exception as exc:
+        await abort_startup(f"Alembic upgrade failed ({type(exc).__name__})")
     dbm = DatabaseManager()
     life = await asyncio.to_thread(
         LifeManager,
@@ -754,8 +751,7 @@ async def main():
     try:
         if not await bot.setup():
             err_text = getattr(bot, "last_setup_error", "") or "exchange/data setup failed"
-            await run_blocking_io(_write_setup_failure_status, status_path, redis_client, redis_prefix, err_text)
-            return
+            await abort_startup(err_text)
         await _run_ready_trader(bot, cfg, status_path, command_path, redis_client, redis_prefix)
     finally:
         await run_blocking_io(dbm.shutdown)
@@ -852,6 +848,9 @@ async def _run_ready_trader(bot, cfg, status_path, command_path, redis_client, r
 if __name__ == "__main__":
     try:
         asyncio.run(main())
+    except TraderStartupError as exc:
+        log.critical("Trader startup failed: %s", exc)
+        sys.exit(1)
     except Exception as e:
         log = logging.getLogger("elara.trading.daemon")
         log.error(f"Daemon crash: {e}", exc_info=True)
