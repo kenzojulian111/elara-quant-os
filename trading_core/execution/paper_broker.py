@@ -7,6 +7,7 @@ import os
 import tempfile
 import threading
 from contextlib import contextmanager
+from copy import deepcopy
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -74,22 +75,25 @@ class PaperBroker:
         if self.fee >= 1 or self.slip >= 1 or self.participation > 1:
             raise ValueError("invalid paper execution rates")
 
+    def _empty_account(self):
+        return {
+            "schema": self.SCHEMA,
+            "initial_cash": self.initial_cash,
+            "cash": self.initial_cash,
+            "peak_equity": self.initial_cash,
+            "realized_pnl": _ZERO,
+            "fees": _ZERO,
+            "positions": {},
+            "orders": {},
+            "candles": {},
+            "flattened": {},
+        }
+
     def _read(self):
         try:
             raw = self.state_path.read_text(encoding="utf-8")
         except FileNotFoundError:
-            return {
-                "schema": self.SCHEMA,
-                "initial_cash": self.initial_cash,
-                "cash": self.initial_cash,
-                "peak_equity": self.initial_cash,
-                "realized_pnl": _ZERO,
-                "fees": _ZERO,
-                "positions": {},
-                "orders": {},
-                "candles": {},
-                "flattened": {},
-            }
+            return self._empty_account()
         account = json.loads(raw, object_hook=_decode)
         if not isinstance(account, dict) or account.get("schema") != self.SCHEMA:
             raise ValueError("unrecognized paper account state")
@@ -361,3 +365,26 @@ class PaperBroker:
                 fills.append(self._settle(account, symbol, execution_id, pos["amount"], price, "flatten"))
             account["flattened"][execution_id] = fills
             return _public(fills)
+
+
+class InMemoryPaperBroker(PaperBroker):
+    """Isolated backtest account using the same fill model without disk checkpoints."""
+
+    def __init__(self, **rates):
+        super().__init__(".", **rates)
+        self._account = self._empty_account()
+
+    def _read(self):
+        return self._account
+
+    @contextmanager
+    def _transaction(self):
+        # Publish only on success, like the file-backed broker's atomic replace.
+        account = deepcopy(self._account)
+        yield account
+        account["peak_equity"] = max(account["peak_equity"], self._equity(account))
+        self._account = account
+
+    def prune_closed_orders(self):
+        """Release completed orders after attribution. Callers must use unique IDs."""
+        self._account["orders"] = {o["execution_id"]: o for o in self._pending(self._account)}

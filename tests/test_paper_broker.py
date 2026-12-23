@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from trading_core.data_contracts import MarketState
-from trading_core.execution.paper_broker import PaperBroker
+from trading_core.execution.paper_broker import InMemoryPaperBroker, PaperBroker
 
 
 BTC = "BTC/USDT"
@@ -56,6 +56,22 @@ class PaperBrokerTests(unittest.TestCase):
         self.assertEqual(previous, restarted.snapshot())
         self.assertEqual("filled", restarted.on_market(candle(4))[0]["status"])
         self.assertEqual(2, restarted.snapshot()["positions"][BTC]["amount"])
+
+    def test_backtest_matches_durable_account_through_partial_fill_and_exit(self):
+        memory = InMemoryPaperBroker()
+        for broker in (memory, self.broker):
+            broker.on_market(candle(0))
+            broker.submit_limit("entry", BTC, "buy", 2, 100)
+            broker.on_market(candle(1))
+        memory.prune_closed_orders()
+        self.assertEqual(self.broker.snapshot(), memory.snapshot())
+        for broker in (memory, self.broker):
+            broker.on_market(candle(2))
+            broker.submit_exit("exit", BTC, 101)
+            broker.on_market(candle(3, price=104, volume=50))
+        self.assertEqual(self.broker.snapshot(), memory.snapshot())
+        memory.prune_closed_orders()
+        self.assertEqual({}, memory.snapshot()["orders"])
 
     def test_fifo_volume_is_shared_and_cancellation_releases_reservations(self):
         broker = self.broker
