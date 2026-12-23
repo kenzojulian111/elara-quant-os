@@ -6,5 +6,6 @@ pip-tools
 py-spy
 pytest
 pytest-cov
+pytest-socket
 ruff
 scalene

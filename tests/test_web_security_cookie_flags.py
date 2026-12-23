@@ -34,7 +34,7 @@ class WebSecurityCookieFlagTests(unittest.TestCase):
         Config.SQLALCHEMY_DATABASE_URI = f"sqlite:///{cls._db_path}"
         Config.SQLALCHEMY_TRACK_MODIFICATIONS = False
         Config.SECRET_KEY = "test-secret-cookie"
-        Config.JWT_SECRET_KEY = "test-secret-cookie"
+        Config.JWT_SECRET_KEY = "local-test-key-for-cookie-fixtures-only"
         Config.WEB_CSRF_PROTECT = True
         Config.DB_AUTO_CREATE_TABLES = True
         Config.ALLOW_DEV_BACKDOOR = False

@@ -34,7 +34,7 @@ class AdminActivityPipelineTests(unittest.TestCase):
         Config.SQLALCHEMY_DATABASE_URI = f"sqlite:///{cls._db_path}"
         Config.SQLALCHEMY_TRACK_MODIFICATIONS = False
         Config.SECRET_KEY = "test-secret"
-        Config.JWT_SECRET_KEY = "test-secret"
+        Config.JWT_SECRET_KEY = "local-test-key-for-jwt-fixtures-only"
         Config.WEB_CSRF_PROTECT = False
         Config.WEB_SECURITY_HEADERS = False
         Config.DB_AUTO_CREATE_TABLES = True

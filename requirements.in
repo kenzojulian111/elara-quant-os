@@ -42,7 +42,8 @@ mplfinance
 numpy
 openbb
 pandas
-scikit-learn
+# Keep the tree state layout exercised by the JSON artifact round-trip test.
+scikit-learn==1.7.2
 scipy
 yfinance
 
