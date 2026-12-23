@@ -19,7 +19,7 @@ def main() -> int:
     parser.add_argument("--ledger", default="runtime/replay_ledger.jsonl")
     parser.add_argument("--report", action="store_true", help="Explain the recorded decision without executing it")
     args = parser.parse_args()
-    replay = PaperAuditRepository(EventLedger(args.ledger)).replay(args.trace_id)
+    replay = PaperAuditRepository(EventLedger(args.ledger, read_only=True)).replay(args.trace_id)
     print(dumps_text(build_decision_report(replay) if args.report else replay.to_dict()))
     return 0 if replay.found and replay.integrity_ok else 2
 

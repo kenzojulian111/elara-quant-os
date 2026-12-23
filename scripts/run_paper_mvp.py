@@ -9,6 +9,7 @@ import sys
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from trading_core.coordination.paper_audit import PaperAuditRepository
 from trading_core.market.replay_engine import CSVReplayEngine
 from trading_core.orchestration.paper_pipeline import PaperPipelineConfig
 from trading_core.orchestration.paper_runner import PaperTradingRunner
@@ -37,12 +38,15 @@ def main() -> int:
         runner = PaperTradingRunner.with_trend_strategy(config=config, max_market_gap_sec=args.max_market_gap_sec)
         report = runner.run(CSVReplayEngine(args.csv, args.symbol, strict=True))
         account = runner.pipeline.broker.snapshot()
+        # Holds and vetoes have a trace even when no order reached the broker.
+        latest = PaperAuditRepository(runner.pipeline.ledger).recent_rows(limit=1) if report.processed_states else []
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
     ok = report.ok and report.processed_states > 0
     print(json.dumps({
         "status": "ok" if ok else "market_data_rejected",
         "processed_states": report.processed_states,
+        "latest_trace_id": latest[0]["trace_id"] if latest else None,
         "rejected_states": report.rejected_states,
         "orders_submitted": sum(r.status == "paper_open" for r in report.receipts),
         "orders_rejected": sum(r.status == "paper_rejected" for r in report.receipts),

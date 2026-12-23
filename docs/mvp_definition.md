@@ -58,7 +58,7 @@ run and their tests pass.
 
 - `trading_core/data_contracts.py`: market, decision, risk, governance, reasoned-decision, and execution contracts.
 - `trading_core/market/streaming.py` and replay loaders: normalized market-state inputs.
-- One strategy from `trading_core/strategy/` (choose and configure one for the first paper run).
+- The CSV runner selects `trend_following_v1` for one symbol and one paper account.
 - `trading_core/risk/risk_engine.py` and `trading_core/orchestration/decision_governor.py`.
 - `trading_core/orchestration/decision_core.py`, `decision_reasoner.py`, and a deliberately slim orchestration path.
 - `trading_core/coordination/{action_context,idempotency,event_ledger,event_stream,event_sourcing}.py`.
@@ -82,7 +82,20 @@ run and their tests pass.
 
 Deferred modules may stay in the repository, but they must be disabled by default and must not become a required dependency of the MVP path.
 
-## Gap Register (as of 2026-08-14)
+## Local paper verification
+
+Follow the [CSV replay example](../README.md#mvp-scope) and
+[acceptance tests](../TESTING.md#tes-python). The CLI returns the latest
+verified decision trace even for a hold. The daemon can consume CSV with
+`TRADING_MODE=paper`, `PAPER_FEED=csv`, `PAPER_CSV_PATH` set to the source file
+and `PAPER_STRATEGY_ENABLED=1`. The default feed and strategy are off. Orders
+can remain open, fill across later candles, or be cancelled. Compare receipts
+and fills with the decision report before signing off a paper run.
+
+## Historical gap register (2026-08-14)
+
+This table documents the original baseline. The commands and tests above
+cover the current paper workflow. Live execution requires separate validation.
 
 | Gate | Evidence present | Remaining MVP work |
 | --- | --- | --- |

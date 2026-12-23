@@ -1082,7 +1082,7 @@ The `Dockerfile` now installs directly from `requirements.in`, so the previous m
 
 Common scripts under `scripts/`:
 
-- `quality_gate.ps1` runs lint and type checks
+- `quality_gate.ps1` runs Ruff, governance checks, pytest and optional frontend tests
 - `deep_python_check.py` compiles and runs tests file by file
 - `dev_up.ps1` brings up local core and trader
 - `run_shadow_pipeline.py` runs a shadow trading pipeline
@@ -1092,41 +1092,66 @@ Common scripts under `scripts/`:
 - `firewall_daemon.py` runs firewall daemon
 - `backup_cron.sh` and `run_backup.py` manage backups
 
-## Testing and Quality Gates
-
 ## MVP Scope
 
-Elara's MVP is a governed, replayable paper-trading decision system—not a
-general assistant or live trader. The authoritative definition, scope freeze,
-current gap register, and release gates are in
-[`docs/mvp_definition.md`](docs/mvp_definition.md).
+The [MVP](docs/mvp_definition.md) runs one spot strategy
+(`trend_following_v1`) with risk checks, governance and an audit trail.
+CSV replay uses a local paper broker and requires no exchange credentials.
 
-Run the deterministic MVP paper path against a CSV containing `timestamp`,
-`open`, `high`, `low`, `close`, and `volume`:
+Use one symbol per file with increasing, timezone-aware timestamps. The
+maximum gap defaults to 900 seconds (`--max-market-gap-sec`). A short input
+like this `market.csv` exercises the hold and replay path during warmup.
+
+```csv
+timestamp,open,high,low,close,volume
+2025-01-01T00:00:00Z,100,101,99,100,100
+2025-01-01T00:01:00Z,100,102,99,101,150
+```
+
+Run from the project root in PowerShell. Each run below uses a fresh pair of
+files so the same CSV can be replayed safely.
 
 ```powershell
-python scripts/run_paper_mvp.py .\market.csv --symbol BTC/USDT
+$env:TRADING_MODE = "paper"
+$id = [guid]::NewGuid().ToString("N")
+$account = "runtime/replay_$id.json"
+$ledger = "runtime/replay_$id.jsonl"
+$run = .venv/Scripts/python.exe scripts/run_paper_mvp.py .\market.csv --symbol BTC/USDT --state $account --ledger $ledger | ConvertFrom-Json
+$run
+if ($run.latest_trace_id) {
+    .venv/Scripts/python.exe scripts/replay_paper_decision.py $run.latest_trace_id --ledger $ledger --report
+}
 ```
 
-Replay an audited decision:
+The read-only report verifies the ledger chain and explains the recorded
+decision. Omit `--report` to inspect the underlying records. An unknown trace
+or failed integrity check returns exit code 2. A persisted account accepts
+only candles newer than its last timestamp.
+
+| Defaults | Account | Audit ledger |
+| --- | --- | --- |
+| Replay CLI | `runtime/replay_account.json` | `runtime/replay_ledger.jsonl` |
+| Paper daemon and web | `runtime/paper_account.json` | `runtime/paper_ledger.jsonl` |
+
+To view a replay in `/portal`, set `TRADING_MODE=paper` in the web process and
+point `PAPER_ACCOUNT_PATH` and `PAPER_LEDGER_PATH` to the same run's files.
+Make both files readable inside the web container if using Docker. Keep a
+single writer per account. A standalone replay supplies no daemon heartbeat.
+The authenticated dashboard polls `/api/trading/dashboard`.
+
+See the [offline walk-forward backtest](docs/quant_backtest.md) for strategy
+comparison and drawdown simulations on historical candles.
+
+## Testing and Quality Gates
+
+Follow [TESTING.md](TESTING.md) for the Python environment, local Redis test
+and frontend dependencies. After setup, run all checks from the repository root.
 
 ```powershell
-python scripts/replay_paper_decision.py <trace-id>
+.\scripts\quality_gate.ps1 -Frontend
 ```
 
-Recommended test commands:
-
-```bash
-python -m unittest discover -s tests -p "test_*.py" -v
-```
-
-Quality gate:
-
-```powershell
-.\scripts\quality_gate.ps1
-```
-
-Deep scan:
+The optional deep scan runs each test file separately.
 
 ```powershell
 python .\scripts\deep_python_check.py --root .
