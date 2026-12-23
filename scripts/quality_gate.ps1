@@ -1,6 +1,7 @@
 param(
     [switch]$SkipTests,
-    [string]$Python
+    [string]$Python,
+    [switch]$Frontend
 )
 
 $ErrorActionPreference = "Stop"
@@ -15,7 +16,14 @@ if (-not (Test-Path -LiteralPath $python) -and $python -ne "python") {
     $python = "python"
 }
 
-& $python --version
+function Invoke-CheckedPython {
+    & $python @args
+    if ($LASTEXITCODE -ne 0) {
+        throw "Python check failed with exit code $LASTEXITCODE ($args)"
+    }
+}
+
+Invoke-CheckedPython --version
 $compileTargets = @(
     "apps",
     "config",
@@ -32,19 +40,22 @@ $compileTargets = @(
     "dev_up.py",
     "merge.py"
 ) | Where-Object { Test-Path -LiteralPath (Join-Path $root $_) }
-& $python -m compileall -q $compileTargets
-& $python scripts/check_complexity_governance.py --fail-on-critical
-& $python scripts/check_cognitive_coherence.py --fail-on-critical
-& $python scripts/check_core_contracts.py --fail-on-critical
-& $python scripts/check_subsystem_constitution.py --fail-on-critical
-& $python scripts/check_year34_readiness.py --fail-below 90
+Invoke-CheckedPython -m compileall -q @compileTargets
+Invoke-CheckedPython -m ruff check .
+Invoke-CheckedPython scripts/check_complexity_governance.py --fail-on-critical
+Invoke-CheckedPython scripts/check_cognitive_coherence.py --fail-on-critical
+Invoke-CheckedPython scripts/check_core_contracts.py --fail-on-critical
+Invoke-CheckedPython scripts/check_subsystem_constitution.py --fail-on-critical
+Invoke-CheckedPython scripts/check_year34_readiness.py --fail-below 90
 
 if (-not $SkipTests) {
-    & $python -m unittest discover -s tests -p "test_*.py"
-}
-
-if (Get-Command ruff -ErrorAction SilentlyContinue) {
-    & ruff check .
+    Invoke-CheckedPython -m pytest -q
+    if ($Frontend) {
+        & npm.cmd --prefix frontend test
+        if ($LASTEXITCODE -ne 0) {
+            throw "Frontend tests failed with exit code $LASTEXITCODE"
+        }
+    }
 }
 
 Write-Host "Quality gate passed."

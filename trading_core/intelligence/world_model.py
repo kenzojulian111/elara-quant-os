@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Iterable
 
 from trading_core.intelligence.causal_graph import CausalEdge, CausalGraph, CausalNode, CausalInferenceResult

@@ -9,7 +9,6 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from trading_core.data_contracts import MarketState, StrategyAllocation, StrategyDecision, StrategyProfile
-from trading_core.execution.adapter import ExecutionReceipt
 from trading_core.orchestration.portfolio_brain import PortfolioDecisionPlan
 from trading_core.orchestration.shadow_pipeline import ShadowPipelineConfig, ShadowTradingPipeline
 from trading_core.strategy.base import PositionState
