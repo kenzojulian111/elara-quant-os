@@ -1312,52 +1312,61 @@ def create_web_app(elara_skill, db_manager, mqtt_service=None, state_manager=Non
 
         timeframe_label, timeframe_seconds = _parse_market_timeframe_seconds(timeframe)
         now_ts = time.time()
-        points_raw = list(selected_entry.get("points") or [])
-        if timeframe_seconds > 0:
-            cutoff = now_ts - timeframe_seconds
-            points_raw = [p for p in points_raw if (_as_float((p or {}).get("ts")) or 0.0) >= cutoff]
-        points_raw = points_raw[-limit:]
+        cutoff = now_ts - timeframe_seconds if timeframe_seconds else 0.0
 
-        points = []
-        for p in points_raw:
-            ts = _as_float((p or {}).get("ts")) or 0.0
-            price = _as_float((p or {}).get("price"))
-            if price is None:
-                continue
-            points.append(
-                {
-                    "ts": datetime.fromtimestamp(ts or now_ts, tz=timezone.utc).isoformat(),
-                    "price": float(price),
-                }
-            )
+        def window(entry):
+            # Poll time can be newer than the source quote. Never turn a stale
+            # snapshot into a fresh price series just by polling it again.
+            if (_as_float(entry.get("updated_at")) or 0.0) < cutoff:
+                return []
+            samples = []
+            for point in (entry.get("points") or [])[-limit:]:
+                ts = _as_float(point.get("ts"))
+                price = _as_float(point.get("price"))
+                if ts is not None and cutoff <= ts <= now_ts and price is not None and 0 < price < math.inf:
+                    samples.append((ts, price))
+            return samples
 
-        first = points[0]["price"] if points else None
-        last = points[-1]["price"] if points else None
-        change_pct = 0.0
-        if first is not None and last is not None and first > 0:
-            change_pct = ((last - first) / first) * 100.0
+        def percent_change(samples):
+            if len(samples) < 2:
+                return None
+            first, last = samples[0][1], samples[-1][1]
+            change = (last - first) / first * 100
+            return round(change, 4) if math.isfinite(change) else None
+
+        selected = window(selected_entry)
+        points = [
+            {"ts": datetime.fromtimestamp(ts, tz=timezone.utc).isoformat(), "price": price}
+            for ts, price in selected
+        ]
+        last = selected[-1][1] if selected else None
+        change_pct = percent_change(selected)
 
         available = []
-        for sym in list(item.get("symbol_order") or []):
+        for sym in (item.get("symbol_order") or [])[:market_symbols_max]:
             sym_text = _normalize_market_symbol(sym)
             entry = symbols.get(sym_text)
             if not isinstance(entry, dict):
                 continue
+            samples = selected if sym_text == selected_symbol else window(entry)
+            prices = [price for _, price in samples]
+            if len(prices) > 24:
+                prices = [prices[round(i * (len(prices) - 1) / 23)] for i in range(24)]
             price_val = _as_float(entry.get("price"))
             available.append(
                 {
                     "symbol": sym_text,
-                    "price": float(price_val) if price_val is not None else None,
+                    "price": price_val if price_val is not None and math.isfinite(price_val) else None,
                     "updated_at": float(entry.get("updated_at") or 0.0),
+                    "change_pct": percent_change(samples),
+                    "trend": prices,
                 }
             )
-        if len(available) > market_symbols_max:
-            available = available[:market_symbols_max]
 
         return {
             "symbol": selected_symbol,
             "price": float(last) if last is not None else _as_float(selected_entry.get("price")),
-            "change_pct": round(float(change_pct), 4),
+            "change_pct": change_pct if change_pct is not None else 0.0,
             "updated_at": float(selected_entry.get("updated_at") or item.get("updated_at") or 0.0),
             "points": points,
             "available_symbols": available,

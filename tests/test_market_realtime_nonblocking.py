@@ -3,6 +3,7 @@ import shutil
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 from config.settings import Config
 from database.database_manager import DatabaseManager
@@ -116,4 +117,37 @@ class MarketRealtimeNonBlockingTests(unittest.TestCase):
         self.assertEqual(self.stock_skill.fetch_calls, 0)
         self.assertEqual(self.crypto_skill.fetch_calls, 0)
 
+    def test_watchlist_uses_each_cached_symbol_window_and_samples_both_endpoints(self):
+        clock = self.enterContext(patch("runtime.interfaces.web_factory.time", wraps=time))
+        crypto = self.enterContext(patch.object(self.crypto_skill, "get_screen_snapshot"))
+        stock = self.enterContext(patch.object(self.stock_skill, "get_screen_snapshot"))
+        url = "/api/market/realtime?refresh=1&limit=28&crypto_timeframe=15m&stock_timeframe=1m"
+        start = time.time()
+        for i in range(32):
+            now = start + 30 * i
+            clock.time.return_value = now
+            crypto.return_value = {
+                "updated_at": now,
+                "results": [{"symbol": "UP", "price": 100 + i}, {"symbol": "DOWN", "price": 200 - i}],
+            }
+            stock.return_value = {"updated_at": now, "results": [{"symbol": "ABC", "price": 100 + i}]}
+            data = self.client.get(url).get_json()
+            if i == 0:
+                first = data["crypto"]["available_symbols"][0]
+                self.assertEqual([100], first["trend"])
+                self.assertIsNone(first["change_pct"])
 
+        up, down = data["crypto"]["available_symbols"]
+        self.assertEqual([104 + round(i * 27 / 23) for i in range(24)], up["trend"])
+        self.assertEqual(data["crypto"]["change_pct"], up["change_pct"])
+        self.assertEqual(round(100 * (169 - 196) / 196, 4), down["change_pct"])
+        self.assertEqual([196, 169], [down["trend"][0], down["trend"][-1]])
+        self.assertEqual([129, 130, 131], data["stock"]["available_symbols"][0]["trend"])
+
+        # An old source snapshot can arrive in a new cache poll.
+        stock.return_value["updated_at"] = start
+        clock.time.return_value = now + 1
+        stale = self.client.get(url).get_json()["stock"]["available_symbols"][0]
+        self.assertEqual([], stale["trend"])
+        self.assertIsNone(stale["change_pct"])
+        self.assertEqual(0, self.stock_skill.fetch_calls + self.crypto_skill.fetch_calls)
