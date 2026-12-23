@@ -4,7 +4,7 @@ import os
 import threading
 from dataclasses import asdict
 from datetime import datetime, timezone
-from typing import Iterable
+from typing import Callable, Iterable
 
 from core.runtime_events import stable_hash
 from utils.fast_json import dumps_text, loads
@@ -14,12 +14,14 @@ LEDGER_SCHEMA_VERSION = 1
 
 
 class EventLedger:
-    def __init__(self, path: str):
+    def __init__(self, path: str, *, read_only: bool = False):
         self.path = str(path or "").strip()
         self._lock = threading.Lock()
         self._sequence = 0
         self._last_hash = ""
-        self._load_tail_state()
+        self.read_only = read_only
+        if not read_only:
+            self._load_tail_state()
 
     def append(
         self,
@@ -30,6 +32,8 @@ class EventLedger:
         correlation_id: str = "",
         source: str = "trading_core",
     ) -> None:
+        if self.read_only:
+            raise RuntimeError("read-only event ledger")
         if not self.path:
             return
         with self._lock:
@@ -78,18 +82,38 @@ class EventLedger:
                     continue
 
     def verify_hash_chain(self) -> tuple[bool, str]:
+        return self.scan_verified()
+
+    def scan_verified(self, visit: Callable[[dict], None] | None = None) -> tuple[bool, str]:
+        """Stream one consistent chain. Discard the projection if verification fails."""
         previous = ""
         count = 0
-        for record in self.read():
-            count += 1
-            if int(record.get("schema_version") or 0) != LEDGER_SCHEMA_VERSION:
-                return False, f"schema_version_mismatch:{count}"
-            if str(record.get("previous_hash") or "") != previous:
-                return False, f"previous_hash_mismatch:{count}"
-            expected = _hash_record(record)
-            if str(record.get("event_hash") or "") != expected:
-                return False, f"event_hash_mismatch:{count}"
-            previous = str(record.get("event_hash") or "")
+        try:
+            handle = open(self.path, "rb")
+        except FileNotFoundError:
+            return True, "ok"
+        with handle:
+            for line in handle:
+                if not line.strip():
+                    continue
+                count += 1
+                try:
+                    record = loads(line)
+                except (ValueError, UnicodeError):
+                    return False, f"invalid_json:{count}"
+                if not isinstance(record, dict) or not isinstance(record.get("payload"), dict):
+                    return False, f"invalid_record:{count}"
+                if record.get("schema_version") != LEDGER_SCHEMA_VERSION:
+                    return False, f"schema_version_mismatch:{count}"
+                if record.get("sequence") != count:
+                    return False, f"sequence_mismatch:{count}"
+                if record.get("previous_hash") != previous:
+                    return False, f"previous_hash_mismatch:{count}"
+                if record.get("event_hash") != _hash_record(record):
+                    return False, f"event_hash_mismatch:{count}"
+                previous = record["event_hash"]
+                if visit is not None:
+                    visit(record)
         return True, "ok"
 
     def _load_tail_state(self) -> None:

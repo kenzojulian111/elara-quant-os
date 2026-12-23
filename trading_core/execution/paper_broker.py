@@ -89,10 +89,12 @@ class PaperBroker:
             "flattened": {},
         }
 
-    def _read(self):
+    def _read(self, *, require_existing=False):
         try:
             raw = self.state_path.read_text(encoding="utf-8")
         except FileNotFoundError:
+            if require_existing:
+                raise
             return self._empty_account()
         account = json.loads(raw, object_hook=_decode)
         if not isinstance(account, dict) or account.get("schema") != self.SCHEMA:
@@ -137,9 +139,9 @@ class PaperBroker:
             if order["side"] == "buy"
         )
 
-    def snapshot(self) -> dict:
+    def snapshot(self, *, require_existing=False) -> dict:
         with _LOCK:
-            account = self._read()
+            account = self._read(require_existing=require_existing)
         equity = self._equity(account)
         return _public(
             {
@@ -380,7 +382,7 @@ class InMemoryPaperBroker(PaperBroker):
         super().__init__(".", **rates)
         self._account = self._empty_account()
 
-    def _read(self):
+    def _read(self, *, require_existing=False):
         return self._account
 
     @contextmanager

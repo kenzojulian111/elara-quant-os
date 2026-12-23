@@ -846,6 +846,11 @@ def _build_config_values() -> dict[str, Any]:
     values["TRADING_STATUS_PATH"] = _normalize_path(
         values.get("TRADING_STATUS_PATH") or "runtime/trading_status.json"
     )
+    for key, default in (
+        ("PAPER_ACCOUNT_PATH", "runtime/paper_account.json"),
+        ("PAPER_LEDGER_PATH", "runtime/paper_ledger.jsonl"),
+    ):
+        values[key] = str(values.get(key) or default).strip()
     values["CORE_HEARTBEAT_PATH"] = _normalize_path(
         values.get("CORE_HEARTBEAT_PATH") or "runtime/core_heartbeat.json"
     )

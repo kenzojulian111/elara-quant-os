@@ -74,6 +74,8 @@ from utils.service_contracts import TraderStatusContract
 from utils.json_logging import configure_root_logging_json, emit_audit_log
 from trading_core.coordination.event_ledger import EventLedger
 from trading_core.coordination.paper_audit import PaperAuditRepository
+from trading_core.intelligence.decision_report import build_decision_report
+from runtime.interfaces.trading_dashboard import TradingDashboard, trading_health
 from utils.observability import (
     REGISTRY as OBSERVABILITY_REGISTRY,
     new_trace_id,
@@ -4908,6 +4910,19 @@ def create_web_app(elara_skill, db_manager, mqtt_service=None, state_manager=Non
         _track_user_activity("trading_command_failed", 503, details=cmd)
         return jsonify({"message": "Redis unavailable and file fallback disabled"}), 503
 
+    trading_view = TradingDashboard()
+
+    @app.route('/api/trading/dashboard', methods=['GET'])
+    @limiter.limit("60 per minute", exempt_when=lambda: getattr(g, "limiter_exempt", False))
+    @jwt_required()
+    def trading_dashboard():
+        try:
+            snapshot = trading_view.snapshot(Config, _load_trading_status_snapshot())
+        except (OSError, ValueError, TypeError, KeyError, ArithmeticError):
+            log.exception("Trading dashboard snapshot unavailable")
+            return jsonify({"message": "Trading snapshot unavailable"}), 503
+        return jsonify(snapshot), 200, {"Cache-Control": "private, no-store"}
+
     @app.route('/api/trading/decisions', methods=['GET'])
     @limiter.limit("60 per minute", exempt_when=lambda: getattr(g, "limiter_exempt", False))
     @jwt_required()
@@ -4917,20 +4932,31 @@ def create_web_app(elara_skill, db_manager, mqtt_service=None, state_manager=Non
         except Exception:
             limit = 20
         limit = max(1, min(limit, 200))
-        paper_ledger_path = str(os.getenv("PAPER_LEDGER_PATH", "runtime/paper_ledger.jsonl")).strip()
-        paper_rows = PaperAuditRepository(EventLedger(paper_ledger_path)).recent_rows(limit=limit)
-        rows = paper_rows or (db_manager.get_recent_trades(limit=limit) or [])
-        return jsonify({"count": len(rows), "items": rows})
+        mode, _ = trading_health(Config, _load_trading_status_snapshot())
+        if mode == "paper":
+            audit = trading_view.summary(Config, limit)
+            if audit["integrity_ok"] is False:
+                return jsonify({"message": "Audit integrity failed", "items": [], "count": 0}), 409
+            rows = audit["decisions"]
+        else:
+            rows = (db_manager.get_recent_trades(limit=limit) or []) if mode == "live" else []
+        return jsonify({"count": len(rows), "items": rows, "mode": mode}), 200, {"Cache-Control": "private, no-store"}
 
     @app.route('/api/trading/decisions/<trace_id>/replay', methods=['GET'])
     @limiter.limit("60 per minute", exempt_when=lambda: getattr(g, "limiter_exempt", False))
     @jwt_required()
     def trading_decision_replay(trace_id):
-        paper_ledger_path = str(os.getenv("PAPER_LEDGER_PATH", "runtime/paper_ledger.jsonl")).strip()
-        replay = PaperAuditRepository(EventLedger(paper_ledger_path)).replay(trace_id)
+        mode, _ = trading_health(Config, _load_trading_status_snapshot())
+        if mode != "paper":
+            return jsonify({"message": "Paper replay unavailable in this mode"}), 404
+        ledger = EventLedger(os.path.join(Config.root_path, Config.PAPER_LEDGER_PATH), read_only=True)
+        replay = PaperAuditRepository(ledger).replay(trace_id)
+        if not replay.integrity_ok:
+            return jsonify({"message": "Audit integrity failed", "integrity_ok": False}), 409
         if not replay.found:
             return jsonify({"message": "Decision not found"}), 404
-        return jsonify(replay.to_dict())
+        payload = {**replay.to_dict(), "report": build_decision_report(replay)}
+        return jsonify(payload), 200, {"Cache-Control": "private, no-store"}
 
     @app.route('/api/admin/panic', methods=['POST'])
     @limiter.limit(
