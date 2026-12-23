@@ -110,6 +110,7 @@ def get_redis(*, require: bool = False, force_reconnect: bool = False, purpose: 
     Includes exponential-backoff retries to avoid hot-loop reconnect latency.
     """
     global _REDIS_POOL, _REDIS_POOL_URL, _REDIS_CLIENT, _REDIS_NEXT_RETRY_TS
+    global _REDIS_LAST_PING_OK, _REDIS_LAST_PING_TS
 
     if redis is None:
         if require:
@@ -121,22 +122,30 @@ def get_redis(*, require: bool = False, force_reconnect: bool = False, purpose: 
         if require:
             raise RedisUnavailableError("REDIS_URL kosong.")
         return None
-    if not _can_attempt_connect(force_reconnect):
-        if require:
-            raise RedisUnavailableError("Redis connect backoff active.")
-        return None
-
     with _REDIS_LOCK:
+        # A cached ping and retry delay belong to one target. Never hand out a
+        # client connected to the old database after configuration changes.
+        if _REDIS_POOL_URL != url:
+            _REDIS_POOL, _REDIS_CLIENT = None, None
+            _REDIS_POOL_URL = url
+            _REDIS_NEXT_RETRY_TS = 0.0
+            _REDIS_LAST_PING_OK = False
+        if not _can_attempt_connect(force_reconnect):
+            if require:
+                raise RedisUnavailableError("Redis connect backoff active.")
+            return None
+        if force_reconnect:
+            _REDIS_LAST_PING_OK = False
+            _REDIS_LAST_PING_TS = 0.0
         if _REDIS_CLIENT is not None:
             if not force_reconnect and _ping_client(_REDIS_CLIENT):
                 return _REDIS_CLIENT
             _REDIS_CLIENT = None
 
         cfg = _redis_connect_config()
-        if _REDIS_POOL is None or _REDIS_POOL_URL != url:
+        if _REDIS_POOL is None:
             try:
                 _REDIS_POOL = _build_pool(url)
-                _REDIS_POOL_URL = url
             except Exception as e:
                 log.warning(f"Redis pool init failed: {e}")
                 _REDIS_NEXT_RETRY_TS = time.time() + cfg["base_backoff"]
