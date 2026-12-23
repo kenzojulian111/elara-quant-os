@@ -94,7 +94,10 @@ class PaperTradingPipeline(ShadowTradingPipeline):
         if symbols - {self.symbol}:
             raise ValueError("paper account belongs to another symbol")
         self.last_fills = []
-        super().__init__(portfolio_brain, config=config, execution_adapter=BrokerExecutionAdapter(self.broker))
+        # The account persists order IDs and the last consumed candle. A global
+        # Redis key would suppress identical signals in independent replays.
+        super().__init__(portfolio_brain, config=config, execution_adapter=BrokerExecutionAdapter(self.broker),
+                         shared_idempotency=False)
 
     def _runtime_metrics(self):
         # Local CPU/RAM today cannot describe the conditions of a historical run.

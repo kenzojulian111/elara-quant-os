@@ -44,11 +44,12 @@ class ShadowTradingPipeline:
         config: ShadowPipelineConfig | None = None,
         *,
         execution_adapter: ExecutionAdapter | None = None,
+        shared_idempotency: bool = True,
     ):
         self.portfolio_brain = portfolio_brain
         self.config = config or ShadowPipelineConfig()
         self.ledger = EventLedger(self.config.ledger_path)
-        self.idempotency = IdempotencyCache(self.config.idempotency_ttl_sec)
+        self.idempotency = IdempotencyCache(self.config.idempotency_ttl_sec, shared=shared_idempotency)
         self.execution = execution_adapter or ShadowExecutionAdapter(self.ledger)
         self.factory = StrategyFactory()
         self.indicators = IndicatorCalculator()

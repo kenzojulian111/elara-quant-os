@@ -2,6 +2,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from datetime import datetime, timezone
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -44,6 +45,25 @@ class _Portfolio:
 
 
 class PaperPipelineTests(unittest.TestCase):
+    @patch("trading_core.coordination.idempotency.get_redis")
+    def test_independent_accounts_do_not_suppress_each_others_orders(self, redis):
+        redis.return_value.set.return_value = False
+        profile = StrategyProfile("trend_following_v1", "Trend", tags={"trend"})
+        state = MarketState(datetime(2026, 1, 1, tzinfo=timezone.utc), "BTC/USDT", 100, 102, 99, 101, 100)
+        with tempfile.TemporaryDirectory() as root:
+            for name in ("one", "two"):
+                config = PaperPipelineConfig(
+                    historical_replay=True, ledger_path=os.path.join(root, name + ".jsonl"),
+                    paper_state_path=os.path.join(root, name + ".json"),
+                )
+                pipeline = PaperTradingPipeline(_Portfolio(profile), config)
+                pipeline.strategies[profile.strategy_id] = _StaticStrategy(profile)
+                self.assertEqual("paper_open", pipeline.process_state(state)[0].status)
+                restarted = PaperTradingPipeline(_Portfolio(profile), config)
+                self.assertEqual([], restarted.process_state(state))
+                self.assertEqual(1, len(restarted.broker.snapshot()["orders"]))
+        redis.assert_not_called()
+
     def test_approved_decision_persists_market_decision_and_paper_receipt(self):
         profile = StrategyProfile("trend_following_v1", "Trend", tags={"trend"})
         state = MarketState(

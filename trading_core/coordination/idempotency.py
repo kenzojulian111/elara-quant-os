@@ -7,7 +7,8 @@ from utils.redis_helper import get_redis
 
 
 class IdempotencyCache:
-    def __init__(self, ttl_sec: int = 600):
+    def __init__(self, ttl_sec: int = 600, *, shared: bool = True):
+        self.shared = shared
         self.ttl_sec = max(30, int(ttl_sec))
         self._memory: Dict[str, float] = {}
 
@@ -16,7 +17,7 @@ class IdempotencyCache:
         if not key:
             return False
         now = time.time()
-        redis_client = get_redis()
+        redis_client = get_redis() if self.shared else None
         if redis_client:
             try:
                 cache_key = f"elara:idempotency:{key}"
